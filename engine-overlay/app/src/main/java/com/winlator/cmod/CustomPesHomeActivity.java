@@ -30,6 +30,11 @@ public final class CustomPesHomeActivity extends MainActivity {
     private Uri selectedTree;
 
     @Override
+    protected boolean useCustomPesHome() {
+        return true;
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         selectedTree = readSavedTree();
