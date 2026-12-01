@@ -21,7 +21,9 @@ enum class Register {
     ESI,
     EDI,
     EBP,
-    ESP
+    ESP,
+    AX, BX, CX, DX, SI, DI, BP, SP,
+    AL, AH, BL, BH, CL, CH, DL, DH
 };
 
 struct MemoryOperand {
