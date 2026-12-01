@@ -43,6 +43,45 @@ extern "C" void Win32_Log(const char* fmt, ...) {
 }
 
 // ============================================================================
+// Mapeamento da arena de memória do guest para a camada Win32.
+// O endereço host pode fazer wrap em uintptr_t porque representa
+// (host_data - guest_base); a conversão final é feita por soma modular.
+// ============================================================================
+namespace {
+struct GuestMemoryMapping {
+    std::mutex mutex;
+    uintptr_t hostBase = 0;
+    uint32_t guestLo = 0;
+    uint64_t guestHi = 0;
+    bool configured = false;
+};
+GuestMemoryMapping& GuestMapping() {
+    static GuestMemoryMapping mapping;
+    return mapping;
+}
+} // namespace
+
+extern "C" void Win32_ConfigureGuestMemory(
+    void* host_base, uint32_t guest_lo, uint64_t guest_hi) {
+    auto& mapping = GuestMapping();
+    std::lock_guard<std::mutex> lock(mapping.mutex);
+
+    if (!host_base || guest_hi <= guest_lo || guest_hi > 0x100000000ULL) {
+        mapping.configured = false;
+        Win32_Log("Win32_ConfigureGuestMemory: intervalo inválido (lo=0x%08x, hi=0x%llx)",
+                  guest_lo, static_cast<unsigned long long>(guest_hi));
+        return;
+    }
+
+    mapping.hostBase = reinterpret_cast<uintptr_t>(host_base);
+    mapping.guestLo = guest_lo;
+    mapping.guestHi = guest_hi;
+    mapping.configured = true;
+    Win32_Log("Memória guest vinculada: [0x%08x, 0x%llx)",
+              guest_lo, static_cast<unsigned long long>(guest_hi));
+}
+
+// ============================================================================
 // GetLastError / SetLastError (por thread)
 // ============================================================================
 static thread_local DWORD t_lastError = 0;
