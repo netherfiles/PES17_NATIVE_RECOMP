@@ -7,6 +7,22 @@ permissions:
   contents: read
 
 jobs:
+  host-runtime-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ pkg-config libcapstone-dev
+      - name: Configure host runtime
+        run: cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release
+      - name: Build host runtime
+        run: cmake --build build-host --parallel 2
+      - name: Run runtime self-tests
+        run: ./build-host/pes17_host --self-test
+
   build-apk:
     runs-on: ubuntu-latest
 
