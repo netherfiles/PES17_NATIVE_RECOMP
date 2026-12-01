@@ -1,11 +1,9 @@
-# CI builds the pinned runtime and the independent PES 2017 app overlay.
 name: PES17 custom app and runtime
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - winxclipse-engine
+    branches: [winxclipse-engine]
     paths:
       - ".github/workflows/winxclipse-upstream-baseline.yml"
       - ".gitmodules"
@@ -16,11 +14,10 @@ permissions:
 
 jobs:
   build-pes17:
-    name: Build PES17 app on pinned WinXclipse runtime
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - name: Checkout PES17 project and pinned WinXclipse submodule
+      - name: Checkout project and pinned runtime
         uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -32,14 +29,12 @@ jobs:
           echo "WINXCLIPSE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git submodule status
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
@@ -47,46 +42,42 @@ jobs:
         run: |
           sdkmanager "platforms;android-34" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
 
-      - name: Create temporary CI signing key
+      - name: Prepare signing key
         working-directory: ${{ github.workspace }}/engine/WinXclipse
         run: |
           keytool -genkeypair -v -keystore app/winxclipse-update.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=CI Build,O=PES17 Runtime,C=BR" -keyalg RSA -keysize 2048 -validity 10000
 
-      - name: Apply CI-only packaging fix and PES launcher overlay
+      - name: Apply isolated PES launcher overlay and CI packaging fix
         working-directory: ${{ github.workspace }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           engine = Path("engine/WinXclipse")
-          overlay = Path("engine-overlay")
           gradle = engine / "app/build.gradle"
           source = gradle.read_text()
 
           marker = "useLegacyPackaging = true"
-          addition = marker + "\\n            pickFirsts += ['**/libfakeinput.so']"
           if source.count(marker) != 1:
               raise SystemExit("Expected exactly one native packaging marker.")
-          source = source.replace(marker, addition, 1)
+          source = source.replace(marker, marker + "\\n            pickFirsts += ['**/libfakeinput.so']", 1)
 
-          flavor_marker = '''        pubg {
-                      dimension "identity"
-                      applicationId "com.tencent.ig"
-                  }'''
-          flavor = flavor_marker + '''
+          flavor_match = re.search(r'(?ms)^        pubg \\{.*?^        \\}', source)
+          if not flavor_match:
+              raise SystemExit("Could not locate existing identity flavor block.")
+          if "pes17 {" not in source:
+              source = source[:flavor_match.end()] + '''
 
                   // Independent PES 2017 application identity.
                   pes17 {
                       dimension "identity"
                       applicationId "com.netherfiles.pes17"
                       versionNameSuffix "-pes17"
-                  }'''
-          if source.count(flavor_marker) != 1:
-              raise SystemExit("Could not uniquely locate product flavor insertion point.")
-          source = source.replace(flavor_marker, flavor, 1)
+                  }''' + source[flavor_match.end():]
           gradle.write_text(source)
 
-          java_src = overlay / "app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java"
+          java_src = Path("engine-overlay/app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java")
           if not java_src.is_file():
               raise SystemExit("Missing custom PES launcher source.")
           java_dst = engine / "app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java"
@@ -98,11 +89,11 @@ jobs:
           old_target = 'android:targetActivity="com.winlator.cmod.MainActivity"'
           if xml.count(old_target) != 1:
               raise SystemExit("Expected exactly one default launcher alias target.")
-          xml = xml.replace(old_target,
-                            'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"', 1)
+          xml = xml.replace(old_target, 'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"', 1)
 
-          activity_marker = '''        <activity
-                  android:name="com.winlator.cmod.MainActivity"'''
+          activity_match = re.search(r'(?m)^        <activity\\s*\\n            android:name="com\\.winlator\\.cmod\\.MainActivity"', xml)
+          if not activity_match:
+              raise SystemExit("Could not locate MainActivity declaration.")
           activity = '''        <activity
                   android:name="com.winlator.cmod.CustomPesHomeActivity"
                   android:theme="@style/AppTheme.Dark"
@@ -111,9 +102,7 @@ jobs:
                   android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation" />
 
           '''
-          if xml.count(activity_marker) != 1:
-              raise SystemExit("Could not uniquely locate MainActivity declaration.")
-          xml = xml.replace(activity_marker, activity + activity_marker, 1)
+          xml = xml[:activity_match.start()] + activity + xml[activity_match.start():]
           manifest.write_text(xml)
           print("Prepared isolated com.netherfiles.pes17 launcher flavor.")
           PY
@@ -137,4 +126,4 @@ jobs:
         run: |
           echo "WinXclipse source commit: ${{ env.WINXCLIPSE_COMMIT }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Custom application ID: com.netherfiles.pes17" >> "$GITHUB_STEP_SUMMARY"
-          echo "Game launch remains disabled until SAF-to-Wine folder mapping is implemented and verified." >> "$GITHUB_STEP_SUMMARY"
+          echo "Launch remains disabled until SAF-to-Wine game-folder mapping is verified." >> "$GITHUB_STEP_SUMMARY"
