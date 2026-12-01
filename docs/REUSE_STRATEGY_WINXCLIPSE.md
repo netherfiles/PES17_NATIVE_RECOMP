@@ -20,6 +20,18 @@ Prioritize reusing an existing Android Windows-game runtime, with WinXclipse as 
 - DXVK implements D3D9/10/11 over Vulkan, making it a candidate for PES 2017's Direct3D 9 renderer, subject to Android driver feature compatibility.
 - Current PES17_NATIVE_RECOMP Android CMake target only compiles jni_bridge.cpp, pe_image.cpp and pe_mapped_image.cpp. Decoder, lifter, executor and code generator are currently host-only. The JNI bridge inspects a PE file; it does not launch the game.
 
+## Additional source-level finding: the 32-bit bridge
+
+Inspection of WinXclipse source at upstream commit `cb50f19e7a83867a6678de96fa36c831d76c6045` found a concrete WoW64/FEX integration:
+
+- `BionicProgramLauncherComponent` selects a FEX bridge DLL from the installed FEXCore package and sets the Wine environment variable `HODLL`.
+- The preferred i386/32-bit bridge is `libwow64fex.dll`; the source contains a correction explaining that requesting the legacy `libarm64ecfex.dll` name for Proton 9 ARM64EC can terminate the guest before a window appears.
+- The same launcher has a Box64 alternative using `wowbox64.dll`.
+- `ContentsManager` validates the presence of `libwow64fex.dll` / `libarm64ecfex.dll` and `wowbox64.dll`, and manages Wine/Proton, FEXCore, Box64 and DXVK packages independently.
+- The FEXCore package README documents both bridge DLLs in the package layout.
+
+This is much more actionable than a generic "use FEX" recommendation: for a 32-bit PES2017.exe, the source-level candidate to investigate first is Wine/Proton WoW64 + FEXCore using `HODLL=libwow64fex.dll`, with `wowbox64.dll` as an alternate backend. This is a candidate configuration, not yet proof that the user's PES container used that exact route.
+
 ## Proposed reuse architecture
 
 1. Use an existing Android Wine/Proton runtime and its container lifecycle rather than writing Win32 APIs from scratch.
@@ -32,7 +44,7 @@ Prioritize reusing an existing Android Windows-game runtime, with WinXclipse as 
 ## Immediate investigation sequence
 
 - Inspect WinXclipse source and its upstream Winlator CMOD integration points, not just its APK.
-- Identify the exact 32-bit execution route used by the user's working PES 2017 configuration (WoW64 mode, FEX/Box32/other emulator DLL, Wine/Proton build).
+- Reproduce WinXclipse's source-level 32-bit route: Wine/Proton WoW64 + FEXCore bridge (`HODLL=libwow64fex.dll`), then compare the `wowbox64.dll` alternative. Confirm against the user's actual working container/logs.
 - Identify the exact D3D9 wrapper and Vulkan driver used by that configuration.
 - Compare the relevant Android launch, runtime-download, container, input, audio and surface modules with this repository.
 - Produce a dependency/license inventory before copying or vendoring code.
