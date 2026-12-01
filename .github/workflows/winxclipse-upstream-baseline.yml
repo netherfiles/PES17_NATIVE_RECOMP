@@ -1,0 +1,76 @@
+name: WinXclipse upstream baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - winxclipse-engine
+    paths:
+      - ".github/workflows/winxclipse-upstream-baseline.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-upstream:
+    name: Build pinned WinXclipse v0.9.6
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout PES17 project
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned WinXclipse source
+        run: |
+          git clone https://github.com/avavo/WinXclipse.git "$RUNNER_TEMP/WinXclipse"
+          cd "$RUNNER_TEMP/WinXclipse"
+          git checkout --detach cb50f19e7a83867a6678de96fa36c831d76c6045
+          git submodule update --init --recursive
+          echo "WINXCLIPSE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "Pinned source: $(git rev-parse HEAD)"
+          git submodule status
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android build tools
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - name: Create temporary CI signing key
+        working-directory: ${{ runner.temp }}/WinXclipse
+        run: |
+          keytool -genkeypair -v \
+            -keystore winxclipse-update.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=CI Build,O=PES17 Runtime,C=BR" \
+            -keyalg RSA -keysize 2048 -validity 10000
+
+      - name: Build unmodified WinXclipse APK
+        working-directory: ${{ runner.temp }}/WinXclipse
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleWinxclipseDebug
+
+      - name: Upload baseline APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: winxclipse-v0.9.6-upstream-baseline
+          path: ${{ runner.temp }}/WinXclipse/app/build/outputs/apk/winxclipse/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Record source baseline
+        if: always()
+        run: |
+          echo "WinXclipse source commit: ${{ env.WINXCLIPSE_COMMIT }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Upstream repository: https://github.com/avavo/WinXclipse" >> "$GITHUB_STEP_SUMMARY"
+          echo "This job builds the upstream source in a temporary checkout; it does not copy or modify upstream files in this repository." >> "$GITHUB_STEP_SUMMARY"
