@@ -293,6 +293,49 @@ bool runExecutorSelfTest() {
         return false;
     }
 
+    // Exercise byte-sized operands and a negative x86 displacement.
+    state.reg(ir::Register::EAX) = 0x11223344u;
+    state.reg(ir::Register::EDX) = 0xaabbccddu;
+    state.reg(ir::Register::EBX) = testAddress + 1;
+
+    ir::Operand ah;
+    ah.kind = ir::OperandKind::Register;
+    ah.reg = ir::Register::AH;
+    ah.width = 8;
+
+    ir::Operand byteMemory;
+    byteMemory.kind = ir::OperandKind::Memory;
+    byteMemory.width = 8;
+    byteMemory.memory.base = ir::Register::EBX;
+    byteMemory.memory.displacement = -1;
+    byteMemory.memory.width = 8;
+
+    ir::Operand dl;
+    dl.kind = ir::OperandKind::Register;
+    dl.reg = ir::Register::DL;
+    dl.width = 8;
+
+    ir::Block narrowBlock;
+    ir::Instruction byteStore;
+    byteStore.opcode = ir::Opcode::Store;
+    byteStore.operands = {byteMemory, ah};
+    ir::Instruction byteLoad;
+    byteLoad.opcode = ir::Opcode::Load;
+    byteLoad.operands = {dl, byteMemory};
+    ir::Instruction narrowRet;
+    narrowRet.opcode = ir::Opcode::Return;
+    narrowBlock.instructions = {byteStore, byteLoad, narrowRet};
+
+    const auto narrowResult = executor.executeBlock(narrowBlock);
+    const auto byteStored = state.memory.read8(testAddress);
+    if (!narrowResult.success || !narrowResult.returned ||
+        !byteStored || *byteStored != 0x33u ||
+        state.reg(ir::Register::EDX) != 0xaabbcc33u ||
+        state.reg(ir::Register::EAX) != 0x11223344u) {
+        std::cout << "Executor self-test FAILED: byte/subregister/displacement\n";
+        return false;
+    }
+
     std::cout
         << "Executor self-test: PASS\n";
 
