@@ -1,6 +1,5 @@
-# CI workflow: build the pinned WinXclipse submodule; CI-only packaging workaround is never committed upstream.
-# Duplicate libfakeinput is handled by a CI-only pickFirst rule in the checked-out submodule.
-name: WinXclipse upstream baseline
+# CI builds the pinned runtime and the independent PES 2017 app overlay.
+name: PES17 custom app and runtime
 
 on:
   workflow_dispatch:
@@ -10,13 +9,14 @@ on:
     paths:
       - ".github/workflows/winxclipse-upstream-baseline.yml"
       - ".gitmodules"
+      - "engine-overlay/**"
 
 permissions:
   contents: read
 
 jobs:
-  build-upstream:
-    name: Build pinned WinXclipse v0.9.6
+  build-pes17:
+    name: Build PES17 app on pinned WinXclipse runtime
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -30,7 +30,6 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "cb50f19e7a83867a6678de96fa36c831d76c6045"
           echo "WINXCLIPSE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          echo "Pinned source: $(git rev-parse HEAD)"
           git submodule status
 
       - name: Set up Java 17
@@ -53,42 +52,89 @@ jobs:
         run: |
           keytool -genkeypair -v -keystore app/winxclipse-update.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=CI Build,O=PES17 Runtime,C=BR" -keyalg RSA -keysize 2048 -validity 10000
 
-      - name: Apply CI-only duplicate native library packaging fix
-        working-directory: ${{ github.workspace }}/engine/WinXclipse
+      - name: Apply CI-only packaging fix and PES launcher overlay
+        working-directory: ${{ github.workspace }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          path = Path("app/build.gradle")
-          source = path.read_text()
+          engine = Path("engine/WinXclipse")
+          overlay = Path("engine-overlay")
+          gradle = engine / "app/build.gradle"
+          source = gradle.read_text()
+
           marker = "useLegacyPackaging = true"
-          addition = marker + "\n            pickFirsts += ['**/libfakeinput.so']"
+          addition = marker + "\\n            pickFirsts += ['**/libfakeinput.so']"
           if source.count(marker) != 1:
-              raise SystemExit(f"Expected one useLegacyPackaging marker, found {source.count(marker)}")
-          patched = source.replace(marker, addition, 1)
-          if patched.count("pickFirsts += ['**/libfakeinput.so']") != 1:
-              raise SystemExit("pickFirst verification failed.")
-          path.write_text(patched)
-          print("Verified CI-only pickFirst rule for duplicate libfakeinput.so.")
+              raise SystemExit("Expected exactly one native packaging marker.")
+          source = source.replace(marker, addition, 1)
+
+          flavor_marker = '''        pubg {
+                      dimension "identity"
+                      applicationId "com.tencent.ig"
+                  }'''
+          flavor = flavor_marker + '''
+
+                  // Independent PES 2017 application identity.
+                  pes17 {
+                      dimension "identity"
+                      applicationId "com.netherfiles.pes17"
+                      versionNameSuffix "-pes17"
+                  }'''
+          if source.count(flavor_marker) != 1:
+              raise SystemExit("Could not uniquely locate product flavor insertion point.")
+          source = source.replace(flavor_marker, flavor, 1)
+          gradle.write_text(source)
+
+          java_src = overlay / "app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java"
+          if not java_src.is_file():
+              raise SystemExit("Missing custom PES launcher source.")
+          java_dst = engine / "app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java"
+          java_dst.parent.mkdir(parents=True, exist_ok=True)
+          java_dst.write_bytes(java_src.read_bytes())
+
+          manifest = engine / "app/src/main/AndroidManifest.xml"
+          xml = manifest.read_text()
+          old_target = 'android:targetActivity="com.winlator.cmod.MainActivity"'
+          if xml.count(old_target) != 1:
+              raise SystemExit("Expected exactly one default launcher alias target.")
+          xml = xml.replace(old_target,
+                            'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"', 1)
+
+          activity_marker = '''        <activity
+                  android:name="com.winlator.cmod.MainActivity"'''
+          activity = '''        <activity
+                  android:name="com.winlator.cmod.CustomPesHomeActivity"
+                  android:theme="@style/AppTheme.Dark"
+                  android:screenOrientation="sensor"
+                  android:exported="true"
+                  android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation" />
+
+          '''
+          if xml.count(activity_marker) != 1:
+              raise SystemExit("Could not uniquely locate MainActivity declaration.")
+          xml = xml.replace(activity_marker, activity + activity_marker, 1)
+          manifest.write_text(xml)
+          print("Prepared isolated com.netherfiles.pes17 launcher flavor.")
           PY
 
-      - name: Build WinXclipse APK (CI packaging workaround only)
+      - name: Build independent PES 2017 APK
         working-directory: ${{ github.workspace }}/engine/WinXclipse
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleWinxclipseDebug
+          ./gradlew --no-daemon --stacktrace :app:assemblePes17Debug
 
-      - name: Upload baseline APK
+      - name: Upload independent PES 2017 APK
         uses: actions/upload-artifact@v4
         with:
-          name: winxclipse-v0.9.6-upstream-baseline
-          path: ${{ github.workspace }}/engine/WinXclipse/app/build/outputs/apk/winxclipse/debug/*.apk
+          name: pes17-custom-app-debug
+          path: ${{ github.workspace }}/engine/WinXclipse/app/build/outputs/apk/pes17/debug/*.apk
           if-no-files-found: error
           retention-days: 7
 
-      - name: Record source baseline
+      - name: Record build details
         if: always()
         run: |
           echo "WinXclipse source commit: ${{ env.WINXCLIPSE_COMMIT }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Upstream repository: https://github.com/avavo/WinXclipse" >> "$GITHUB_STEP_SUMMARY"
-          echo "This job builds the pinned upstream submodule; CI-only packaging changes are applied only in the runner workspace." >> "$GITHUB_STEP_SUMMARY"
+          echo "Custom application ID: com.netherfiles.pes17" >> "$GITHUB_STEP_SUMMARY"
+          echo "Game launch remains disabled until SAF-to-Wine folder mapping is implemented and verified." >> "$GITHUB_STEP_SUMMARY"
