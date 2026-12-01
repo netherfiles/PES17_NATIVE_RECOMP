@@ -60,7 +60,7 @@ jobs:
           path = Path("app/build.gradle")
           source = path.read_text()
           marker = "useLegacyPackaging = true"
-          addition = marker + "\\n            pickFirsts += ['**/libfakeinput.so']"
+          addition = marker + "\n            pickFirsts += ['**/libfakeinput.so']"
           if source.count(marker) != 1:
               raise SystemExit(f"Expected one useLegacyPackaging marker, found {source.count(marker)}")
           patched = source.replace(marker, addition, 1)
