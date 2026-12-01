@@ -48,12 +48,12 @@ jobs:
       - name: Create temporary CI signing key
         working-directory: ${{ runner.temp }}/WinXclipse
         run: |
-          keytool -genkeypair -v \
-            -keystore app/winxclipse-update.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=CI Build,O=PES17 Runtime,C=BR" \
+          keytool -genkeypair -v \\
+            -keystore app/winxclipse-update.keystore \\
+            -storepass android \\
+            -alias androiddebugkey \\
+            -keypass android \\
+            -dname "CN=CI Build,O=PES17 Runtime,C=BR" \\
             -keyalg RSA -keysize 2048 -validity 10000
 
       - name: Apply CI-only native library packaging workaround
@@ -61,21 +61,43 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("app/src/main/cpp/CMakeLists.txt")
-          s = p.read_text()
-          import re
-          pattern = r'(set_target_properties\\(fakeinput PROPERTIES\\s+LIBRARY_OUTPUT_DIRECTORY\\s+)"[^"]+"(\\s*\\))'
-          s2, count = re.subn(
-              pattern,
-              r'\\1"${CMAKE_CURRENT_BINARY_DIR}/fakeinput"\\2',
-              s,
-              count=1,
-              flags=re.MULTILINE,
+
+          path = Path("app/src/main/cpp/CMakeLists.txt")
+          lines = path.read_text().splitlines()
+
+          targets = [
+              i for i, line in enumerate(lines)
+              if line.strip() == "set_target_properties(fakeinput PROPERTIES"
+          ]
+          if len(targets) != 1:
+              raise SystemExit(
+                  f"Expected one fakeinput target-properties block; found {len(targets)}."
+              )
+
+          target = targets[0]
+          properties = [
+              i for i in range(target + 1, min(target + 5, len(lines)))
+              if "LIBRARY_OUTPUT_DIRECTORY" in lines[i]
+          ]
+          if len(properties) != 1:
+              raise SystemExit(
+                  f"Expected one fakeinput output-directory property; found {len(properties)}."
+              )
+
+          i = properties[0]
+          indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+          lines[i] = (
+              indent
+              + 'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fakeinput")'
           )
-          if count != 1:
-              raise SystemExit(f"Expected exactly one fakeinput output-directory declaration; found {count}. Refusing to patch.")
-          p.write_text(s2)
-          print("Verified fakeinput target and moved its output outside jniLibs for CI packaging.")
+          path.write_text("\\n".join(lines) + "\\n")
+
+          check = path.read_text()
+          if '${CMAKE_CURRENT_BINARY_DIR}/fakeinput' not in check:
+              raise SystemExit("CI packaging workaround verification failed.")
+          if '../jniLibs/${ANDROID_ABI}' in check:
+              raise SystemExit("fakeinput still targets jniLibs; refusing to build.")
+          print("Verified: fakeinput output is outside jniLibs; duplicate packaging avoided.")
           PY
 
       - name: Build WinXclipse APK (CI packaging workaround only)
