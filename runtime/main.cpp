@@ -2,6 +2,7 @@
 #include <iomanip>
 #include <iostream>
 #include <set>
+#include <string>
 
 #include "core/build_info.h"
 #include "pe/pe_image.h"
