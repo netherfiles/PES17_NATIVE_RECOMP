@@ -32,9 +32,44 @@ std::string regExpr(ir::Register reg) {
         case R::EDI: return "state.reg(pes17::ir::Register::EDI)";
         case R::EBP: return "state.reg(pes17::ir::Register::EBP)";
         case R::ESP: return "state.reg(pes17::ir::Register::ESP)";
-        case R::None: break;
+        case R::None:
+        case R::AX: case R::BX: case R::CX: case R::DX:
+        case R::SI: case R::DI: case R::BP: case R::SP:
+        case R::AL: case R::AH: case R::BL: case R::BH:
+        case R::CL: case R::CH: case R::DL: case R::DH:
+            break;
     }
     return {};
+}
+
+std::uint8_t registerWidth(ir::Register reg) {
+    using R = ir::Register;
+    switch (reg) {
+        case R::AL: case R::AH: case R::BL: case R::BH:
+        case R::CL: case R::CH: case R::DL: case R::DH:
+            return 8;
+        case R::AX: case R::BX: case R::CX: case R::DX:
+        case R::SI: case R::DI: case R::BP: case R::SP:
+            return 16;
+        case R::EAX: case R::EBX: case R::ECX: case R::EDX:
+        case R::ESI: case R::EDI: case R::EBP: case R::ESP:
+            return 32;
+        case R::None:
+            return 0;
+    }
+    return 0;
+}
+
+std::uint8_t operandWidth(const ir::Operand& operand) {
+    if (operand.width) return operand.width;
+    if (operand.kind == ir::OperandKind::Register) return registerWidth(operand.reg);
+    if (operand.kind == ir::OperandKind::Memory && operand.memory.width)
+        return operand.memory.width;
+    return 32;
+}
+
+std::string registerEnumExpr(ir::Register reg) {
+    return "pes17::ir::Register::" + std::string(ir::registerName(reg));
 }
 
 std::string immediateExpr(std::int64_t value) {
@@ -68,7 +103,7 @@ bool validOperand(const ir::Operand& operand, std::string& error) {
         error = "Unsupported operand width";
         return false;
     }
-    if (operand.kind == ir::OperandKind::Register && regExpr(operand.reg).empty()) {
+    if (operand.kind == ir::OperandKind::Register && registerWidth(operand.reg) == 0) {
         error = "Unsupported register operand";
         return false;
     }
@@ -91,21 +126,28 @@ bool emitRead(
     if (!validOperand(operand, error)) return false;
 
     switch (operand.kind) {
-        case ir::OperandKind::Register:
-            out << "        const std::uint32_t " << variable << " = "
-                << regExpr(operand.reg) << ";\n";
+        case ir::OperandKind::Register: {
+            const auto width = operandWidth(operand);
+            out << "        const auto " << variable << "_read = state.readRegister("
+                << registerEnumExpr(operand.reg) << ", " << static_cast<unsigned>(width) << ");\\n"
+                << "        if (!" << variable << "_read) return false;\\n"
+                << "        const std::uint32_t " << variable << " = *" << variable << "_read;\\n";
             return true;
+        }
         case ir::OperandKind::Immediate:
             out << "        const std::uint32_t " << variable << " = "
-                << immediateExpr(operand.immediate) << ";\n";
+                << immediateExpr(operand.immediate) << ";\\n";
             return true;
-        case ir::OperandKind::Memory:
-            out << "        const auto " << variable << "_read = state.memory.read32("
-                << addressExpr(operand.memory) << ");\n"
-                << "        if (!" << variable << "_read) return false;\n"
-                << "        const std::uint32_t " << variable << " = *"
-                << variable << "_read;\n";
+        case ir::OperandKind::Memory: {
+            const auto width = operandWidth(operand);
+            const char* reader = width == 8 ? "read8" : width == 16 ? "read16" : "read32";
+            out << "        const auto " << variable << "_read = state.memory." << reader << "("
+                << addressExpr(operand.memory) << ");\\n"
+                << "        if (!" << variable << "_read) return false;\\n"
+                << "        const std::uint32_t " << variable << " = static_cast<std::uint32_t>(*"
+                << variable << "_read);\\n";
             return true;
+        }
         case ir::OperandKind::None:
             error = "Missing operand";
             return false;
@@ -124,12 +166,17 @@ bool emitWrite(
 
     switch (operand.kind) {
         case ir::OperandKind::Register:
-            out << "        " << regExpr(operand.reg) << " = " << value << ";\n";
+            out << "        if (!state.writeRegister(" << registerEnumExpr(operand.reg) << ", "
+                << static_cast<unsigned>(operandWidth(operand)) << ", " << value << ")) return false;\\n";
             return true;
-        case ir::OperandKind::Memory:
-            out << "        if (!state.memory.write32(" << addressExpr(operand.memory)
-                << ", " << value << ")) return false;\n";
+        case ir::OperandKind::Memory: {
+            const auto width = operandWidth(operand);
+            const char* writer = width == 8 ? "write8" : width == 16 ? "write16" : "write32";
+            out << "        if (!state.memory." << writer << "(" << addressExpr(operand.memory)
+                << ", static_cast<" << (width == 8 ? "std::uint8_t" : width == 16 ? "std::uint16_t" : "std::uint32_t")
+                << ">(" << value << "))) return false;\\n";
             return true;
+        }
         case ir::OperandKind::Immediate:
             error = "Cannot write to an immediate operand";
             return false;
