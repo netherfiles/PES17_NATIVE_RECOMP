@@ -1,4 +1,5 @@
 # CI workflow: baseline build of pinned WinXclipse source; packaging workaround is applied only in the temporary CI checkout.
+# Duplicate libfakeinput is handled by a CI-only pickFirst rule injected into the pinned checkout.
 name: WinXclipse upstream baseline
 
 on:
