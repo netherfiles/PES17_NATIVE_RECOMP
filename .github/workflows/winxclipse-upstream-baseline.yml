@@ -75,6 +75,11 @@ jobs:
                       applicationId "com.netherfiles.pes17"
                       versionNameSuffix "-pes17"
                   }''' + source[flavor_match.end():]
+          document_file_dep = "implementation 'androidx.documentfile:documentfile:1.0.1'"
+          if document_file_dep not in source:
+              if source.count("dependencies {") != 1:
+                  raise SystemExit("Could not locate unique dependencies block.")
+              source = source.replace("dependencies {", "dependencies {\\n    " + document_file_dep, 1)
           gradle.write_text(source)
 
           java_src = Path("engine-overlay/app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java")
@@ -84,12 +89,45 @@ jobs:
           java_dst.parent.mkdir(parents=True, exist_ok=True)
           java_dst.write_bytes(java_src.read_bytes())
 
+          # Keep MainActivity's runtime bootstrap, but bypass its WinXclipse UI.
+          main_activity = engine / "app/src/main/java/com/winlator/cmod/MainActivity.java"
+          main_source = main_activity.read_text()
+          hook_anchor = "    private void applyMaxRefreshRate() {"
+          if "protected boolean useCustomPesHome()" not in main_source:
+              if main_source.count(hook_anchor) != 1:
+                  raise SystemExit("Could not locate MainActivity customization hook.")
+              main_source = main_source.replace(
+                  hook_anchor,
+                  "    protected boolean useCustomPesHome() { return false; }\\n\\n" + hook_anchor,
+                  1
+              )
+          startup_anchor = """        // Initialize SaveManager and ContainerManager
+                  saveManager = new SaveManager(this);
+                  containerManager = new ContainerManager(this);
+
+                  Intent intent = getIntent();"""
+          startup_replacement = """        // Initialize SaveManager and ContainerManager
+                  saveManager = new SaveManager(this);
+                  containerManager = new ContainerManager(this);
+
+                  if (useCustomPesHome()) {
+                      continueStartup();
+                      return;
+                  }
+
+                  Intent intent = getIntent();"""
+          if "if (useCustomPesHome()) {" not in main_source:
+              if main_source.count(startup_anchor) != 1:
+                  raise SystemExit("Could not locate MainActivity startup branch.")
+              main_source = main_source.replace(startup_anchor, startup_replacement, 1)
+          main_activity.write_text(main_source)
+
           manifest = engine / "app/src/main/AndroidManifest.xml"
           xml = manifest.read_text()
           old_target = 'android:targetActivity="com.winlator.cmod.MainActivity"'
-          if old_target not in xml:
-              raise SystemExit("Expected exactly one default launcher alias target.")
-          xml = xml.replace(old_target, 'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"', 1)
+          if xml.count(old_target) != 2:
+              raise SystemExit("Expected both launcher aliases to target MainActivity.")
+          xml = xml.replace(old_target, 'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"')
 
           activity_match = re.search(r'(?m)^        <activity[ ]*\n            android:name="com[.]winlator[.]cmod[.]MainActivity"', xml)
           if not activity_match:
