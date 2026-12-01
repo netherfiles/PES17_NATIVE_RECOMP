@@ -79,7 +79,7 @@ jobs:
           if document_file_dep not in source:
               if source.count("dependencies {") != 1:
                   raise SystemExit("Could not locate unique dependencies block.")
-              source = source.replace("dependencies {", "dependencies {\\n    " + document_file_dep, 1)
+              source = source.replace("dependencies {", "dependencies {\n    " + document_file_dep, 1)
           gradle.write_text(source)
 
           java_src = Path("engine-overlay/app/src/main/java/com/winlator/cmod/CustomPesHomeActivity.java")
@@ -98,7 +98,7 @@ jobs:
                   raise SystemExit("Could not locate MainActivity customization hook.")
               main_source = main_source.replace(
                   hook_anchor,
-                  "    protected boolean useCustomPesHome() { return false; }\\n\\n" + hook_anchor,
+                  "    protected boolean useCustomPesHome() { return false; }\n\n" + hook_anchor,
                   1
               )
           startup_anchor = """        // Initialize SaveManager and ContainerManager
