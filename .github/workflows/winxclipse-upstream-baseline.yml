@@ -48,12 +48,12 @@ jobs:
       - name: Create temporary CI signing key
         working-directory: ${{ runner.temp }}/WinXclipse
         run: |
-          keytool -genkeypair -v \\
-            -keystore app/winxclipse-update.keystore \\
-            -storepass android \\
-            -alias androiddebugkey \\
-            -keypass android \\
-            -dname "CN=CI Build,O=PES17 Runtime,C=BR" \\
+          keytool -genkeypair -v \
+            -keystore app/winxclipse-update.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=CI Build,O=PES17 Runtime,C=BR" \
             -keyalg RSA -keysize 2048 -validity 10000
 
       - name: Apply CI-only native library packaging workaround
@@ -90,7 +90,7 @@ jobs:
               indent
               + 'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fakeinput")'
           )
-          path.write_text("\\n".join(lines) + "\\n")
+          path.write_text("\n".join(lines) + "\n")
 
           check = path.read_text()
           if '${CMAKE_CURRENT_BINARY_DIR}/fakeinput' not in check:
