@@ -14,6 +14,22 @@ const char* registerName(Register reg) {
         case Register::EDI: return "edi";
         case Register::EBP: return "ebp";
         case Register::ESP: return "esp";
+        case Register::AX: return "ax";
+        case Register::BX: return "bx";
+        case Register::CX: return "cx";
+        case Register::DX: return "dx";
+        case Register::SI: return "si";
+        case Register::DI: return "di";
+        case Register::BP: return "bp";
+        case Register::SP: return "sp";
+        case Register::AL: return "al";
+        case Register::AH: return "ah";
+        case Register::BL: return "bl";
+        case Register::BH: return "bh";
+        case Register::CL: return "cl";
+        case Register::CH: return "ch";
+        case Register::DL: return "dl";
+        case Register::DH: return "dh";
         case Register::None: return "none";
     }
 
