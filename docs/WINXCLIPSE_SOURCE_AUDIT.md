@@ -71,3 +71,23 @@ At audit time:
 The first run (46757448464) completed source checkout, submodule checkout, and Java 17 setup, then failed in android-actions/setup-android@v3 because that action's default package list requests the obsolete SDK package named `tools` (sdkmanager reported: Failed to find package 'tools'). This failure occurred before Android SDK package installation, Gradle configuration, or native compilation; it says nothing yet about WinXclipse source compatibility.
 
 The workflow was corrected in commit 9d8d91723c90f25c823b5c000aafa12e3cc66d9e to request only `platform-tools` from setup-android. The next run is 46757681692. At the time of this update it was queued/in progress before Android SDK setup; compilation has still not been attempted.
+
+
+## Baseline success — 2026-12-01
+
+The exact pinned upstream source now builds successfully in GitHub Actions.
+
+- Successful run: https://github.com/netherfiles/PES17_NATIVE_RECOMP/actions/runs/46764355203
+- Upstream commit: `cb50f19e7a83867a6678de96fa36c831d76c6045`
+- Gradle task: `:app:assembleWinxclipseDebug`
+- Result: `BUILD SUCCESSFUL in 3m 43s`
+- CI compiled the `arm64-v8a` native target and completed Kotlin, Java, DEX, packaging, and APK upload steps.
+- Artifact: `winxclipse-v0.9.6-upstream-baseline` (temporary CI-signed debug APK ZIP).
+- Artifact SHA-256: `92f3c7215d42801cf743ef0fc63c4acdd46e981b08d9acdb2cb62f61559e7852`
+- Artifact retention: 7 days from upload.
+
+The upstream repository is now pinned as a Git submodule at `engine/WinXclipse` in the isolated `winxclipse-engine` branch. The submodule points to the exact commit above. CI checks out nested upstream submodules recursively and verifies the pinned commit before building.
+
+The duplicate `libfakeinput.so` packaging issue is handled only in the CI workspace by adding a Gradle `pickFirsts` packaging rule. This does not modify the upstream source commit or the checked-in submodule. The original upstream runtime code and payloads remain intact.
+
+The successful baseline is still not a PES-specific app and has not yet been installed/launched on the user's phone from this artifact. The next gate is to build from the repository submodule, then implement and test the PES-specific launcher flow.
