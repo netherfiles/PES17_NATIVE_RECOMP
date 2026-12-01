@@ -1,50 +1,44 @@
-name: Compilar Host Termux (ARM64)
+name: Build APK Android
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
+
     steps:
-    - name: Baixar Código
-      uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    - name: Instalar NDK e CMake
-      run: |
-        yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-        $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;25.1.8937393" "cmake;3.22.1"
-        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.1.8937393" >> $GITHUB_ENV
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-    - name: Compilar Capstone para Android
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y ninja-build pkg-config git
-        git clone https://github.com/capstone-engine/capstone.git
-        cd capstone
-        mkdir build && cd build
-        cmake -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24 \
-              -DBUILD_SHARED_LIBS=OFF \
-              -DCMAKE_INSTALL_PREFIX=$GITHUB_WORKSPACE/capstone_install \
-              ..
-        make -j4
-        make install
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.2.1'
 
-    - name: Compilar o Executável (pes17_host)
-      run: |
-        mkdir build
-        cd build
-        cmake -G Ninja -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24 \
-              -DCMAKE_PREFIX_PATH=$GITHUB_WORKSPACE/capstone_install \
-              ..
-        ninja
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
 
-    - name: Salvar o Executável
-      uses: actions/upload-artifact@v4
-      with:
-        name: pes17-host-termux
-        path: build/pes17_host
+      - name: Instalar componentes Android
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;25.1.8937393" "cmake;3.22.1"
+
+      - name: Compilar APK Debug
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PES17-Android-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
