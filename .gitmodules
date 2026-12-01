@@ -1,0 +1,3 @@
+[submodule "engine/WinXclipse"]
+	path = engine/WinXclipse
+	url = https://github.com/avavo/WinXclipse.git
