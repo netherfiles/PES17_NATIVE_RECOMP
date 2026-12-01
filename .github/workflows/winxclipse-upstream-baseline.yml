@@ -61,7 +61,7 @@ jobs:
           marker = "useLegacyPackaging = true"
           if source.count(marker) != 1:
               raise SystemExit("Expected exactly one native packaging marker.")
-          source = source.replace(marker, marker + "\\n            pickFirsts += ['**/libfakeinput.so']", 1)
+          source = source.replace(marker, marker + "\n            pickFirsts += ['**/libfakeinput.so']", 1)
 
           flavor_match = re.search(r'(?ms)^        pubg [{].*?^        [}]', source)
           if not flavor_match:
