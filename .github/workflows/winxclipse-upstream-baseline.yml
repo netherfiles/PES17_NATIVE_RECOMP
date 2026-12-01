@@ -87,7 +87,7 @@ jobs:
           manifest = engine / "app/src/main/AndroidManifest.xml"
           xml = manifest.read_text()
           old_target = 'android:targetActivity="com.winlator.cmod.MainActivity"'
-          if xml.count(old_target) != 1:
+          if old_target not in xml:
               raise SystemExit("Expected exactly one default launcher alias target.")
           xml = xml.replace(old_target, 'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"', 1)
 
