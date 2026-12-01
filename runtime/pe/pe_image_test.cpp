@@ -1,5 +1,6 @@
 #include "pe_image_test.h"
 #include "pe_image.h"
+#include "pe_mapped_image.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -35,6 +36,8 @@ bool writeFixture(const std::filesystem::path& path, bool corruptRawRange) {
     put<std::uint32_t>(bytes, opt + 92, 16);
     put<std::uint32_t>(bytes, opt + 96 + 8, 0x1100);
     put<std::uint32_t>(bytes, opt + 96 + 12, 20);
+    put<std::uint32_t>(bytes, opt + 96 + 5 * 8, 0x1100);
+    put<std::uint32_t>(bytes, opt + 96 + 5 * 8 + 4, 12);
 
     const std::size_t section = opt + 0xe0;
     const char name[] = ".text";
@@ -46,6 +49,11 @@ bool writeFixture(const std::filesystem::path& path, bool corruptRawRange) {
     put<std::uint32_t>(bytes, section + 36, 0x60000020);
     bytes[0x200] = 0x55; bytes[0x201] = 0x8b;
     bytes[0x202] = 0xec; bytes[0x203] = 0xc3;
+    put<std::uint32_t>(bytes, 0x220, 0x00401234);
+    put<std::uint32_t>(bytes, 0x300, 0x1000);
+    put<std::uint32_t>(bytes, 0x304, 12);
+    put<std::uint16_t>(bytes, 0x308, 0x3020); // HIGHLOW at RVA 0x1020
+    put<std::uint16_t>(bytes, 0x30a, 0);
 
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()),
@@ -88,6 +96,19 @@ bool runPeImageSelfTest() {
         return false;
 
     if (image.rvaToFileOffset(0x1200).has_value())
+        return false;
+
+    PeMappedImage preferred;
+    if (!preferred.map(image))
+        return false;
+    std::uint32_t relocatedValue = 0;
+    if (!preferred.read32(0x1020, relocatedValue) || relocatedValue != 0x00401234)
+        return false;
+
+    PeMappedImage relocated;
+    if (!relocated.map(image, 0x00500000) ||
+        !relocated.read32(0x1020, relocatedValue) ||
+        relocatedValue != 0x00501234)
         return false;
 
     if (!writeFixture(path, true))
