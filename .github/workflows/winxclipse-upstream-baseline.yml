@@ -49,7 +49,7 @@ jobs:
         working-directory: ${{ runner.temp }}/WinXclipse
         run: |
           keytool -genkeypair -v \
-            -keystore winxclipse-update.keystore \
+            -keystore app/winxclipse-update.keystore \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
