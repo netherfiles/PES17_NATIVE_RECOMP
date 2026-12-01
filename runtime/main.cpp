@@ -6,6 +6,7 @@
 
 #include "core/build_info.h"
 #include "pe/pe_image.h"
+#include "pe/pe_image_test.h"
 #include "x86/decoder.h"
 #include "analysis/basic_block_builder.h"
 #include "analysis/function_analyzer.h"
@@ -34,6 +35,7 @@ int main(int argc, char** argv) {
     if (!pes17::execution::runBranchSelfTest()) return 22;
     if (!pes17::execution::runStackSelfTest()) return 24;
     if (!pes17::execution::runFunctionExecutorSelfTest()) return 23;
+    if (!pes17::runPeImageSelfTest()) return 25;
     if (argc == 2 && std::string(argv[1]) == "--self-test") {
         std::cout << "All runtime self-tests passed.\n";
         return 0;
