@@ -33,6 +33,10 @@ int main(int argc, char** argv) {
     if (!pes17::execution::runBranchSelfTest()) return 22;
     if (!pes17::execution::runStackSelfTest()) return 24;
     if (!pes17::execution::runFunctionExecutorSelfTest()) return 23;
+    if (argc == 2 && std::string(argv[1]) == "--self-test") {
+        std::cout << "All runtime self-tests passed.\n";
+        return 0;
+    }
 
     std::cout << " PES 2017 Native Recomp Runtime\n";
     std::cout << "====================================\n";
