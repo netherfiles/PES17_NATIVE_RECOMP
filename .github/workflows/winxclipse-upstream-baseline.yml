@@ -56,7 +56,24 @@ jobs:
             -dname "CN=CI Build,O=PES17 Runtime,C=BR" \
             -keyalg RSA -keysize 2048 -validity 10000
 
-      - name: Build unmodified WinXclipse APK
+      - name: Apply CI-only native library packaging workaround
+        working-directory: ${{ runner.temp }}/WinXclipse
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/cpp/CMakeLists.txt")
+          s = p.read_text()
+          old = '''set_target_properties(fakeinput PROPERTIES
+          LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")'''
+          new = '''set_target_properties(fakeinput PROPERTIES
+          LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fakeinput")'''
+          if old not in s:
+              raise SystemExit("Expected fakeinput output-directory block not found; refusing to patch unknown source")
+          p.write_text(s.replace(old, new, 1))
+          print("Moved fakeinput CMake output outside jniLibs to prevent duplicate APK packaging.")
+          PY
+
+      - name: Build WinXclipse APK (CI packaging workaround only)
         working-directory: ${{ runner.temp }}/WinXclipse
         run: |
           chmod +x ./gradlew
