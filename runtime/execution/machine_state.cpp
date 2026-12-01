@@ -100,6 +100,11 @@ std::size_t MachineState::registerIndex(
         case ir::Register::EDI: return 5;
         case ir::Register::EBP: return 6;
         case ir::Register::ESP: return 7;
+        case ir::Register::AX: case ir::Register::AL: case ir::Register::AH: break;
+        case ir::Register::BX: case ir::Register::BL: case ir::Register::BH: break;
+        case ir::Register::CX: case ir::Register::CL: case ir::Register::CH: break;
+        case ir::Register::DX: case ir::Register::DL: case ir::Register::DH: break;
+        case ir::Register::SI: case ir::Register::DI: case ir::Register::BP: case ir::Register::SP: break;
         case ir::Register::None: break;
     }
 
