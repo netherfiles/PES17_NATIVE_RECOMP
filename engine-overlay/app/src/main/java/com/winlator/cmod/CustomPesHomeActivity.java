@@ -98,7 +98,7 @@ public final class CustomPesHomeActivity extends MainActivity {
         launchParams.topMargin = dp(18);
         page.addView(launchButton, launchParams);
 
-        TextView footer = text("PES17 NATIVE RECOMP  •  XCLIPSE ENGINE", 11, 0xFF66758A);
+        TextView footer = text("PES17 NATIVE RECOMP", 11, 0xFF66758A);
         footer.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams footerParams = matchWidth();
         footerParams.topMargin = dp(34);
