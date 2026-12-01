@@ -19,15 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - name: Checkout PES17 project
+      - name: Checkout PES17 project and pinned WinXclipse submodule
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Checkout pinned WinXclipse source
+      - name: Verify pinned WinXclipse source
+        working-directory: engine/WinXclipse
         run: |
-          git clone https://github.com/avavo/WinXclipse.git "$RUNNER_TEMP/WinXclipse"
-          cd "$RUNNER_TEMP/WinXclipse"
-          git checkout --detach cb50f19e7a83867a6678de96fa36c831d76c6045
-          git submodule update --init --recursive
+          test "$(git rev-parse HEAD)" = "cb50f19e7a83867a6678de96fa36c831d76c6045"
           echo "WINXCLIPSE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "Pinned source: $(git rev-parse HEAD)"
           git submodule status
@@ -48,7 +48,7 @@ jobs:
           sdkmanager "platforms;android-34" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
 
       - name: Create temporary CI signing key
-        working-directory: ${{ runner.temp }}/WinXclipse
+        working-directory: ${{ github.workspace }}/engine/WinXclipse
         run: |
           keytool -genkeypair -v -keystore app/winxclipse-update.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=CI Build,O=PES17 Runtime,C=BR" -keyalg RSA -keysize 2048 -validity 10000
 
