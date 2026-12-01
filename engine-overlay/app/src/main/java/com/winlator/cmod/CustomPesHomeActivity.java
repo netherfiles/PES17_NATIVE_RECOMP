@@ -113,7 +113,7 @@ public final class CustomPesHomeActivity extends MainActivity {
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQUEST_GAME_FOLDER || resultCode != RESULT_OK || data == null) return;
         Uri tree = data.getData();
