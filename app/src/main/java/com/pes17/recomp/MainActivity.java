@@ -34,8 +34,9 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(16);
         status.setText("Iniciando runtime nativo...");
+        status.setTextIsSelectable(true);
         layout.addView(status, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button selectButton = new Button(this);
         selectButton.setText("Selecionar PES2017.exe");
