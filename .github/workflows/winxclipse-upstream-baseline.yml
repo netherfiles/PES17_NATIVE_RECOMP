@@ -63,7 +63,7 @@ jobs:
               raise SystemExit("Expected exactly one native packaging marker.")
           source = source.replace(marker, marker + "\\n            pickFirsts += ['**/libfakeinput.so']", 1)
 
-          flavor_match = re.search(r'(?ms)^        pubg \\{.*?^        \\}', source)
+          flavor_match = re.search(r'(?ms)^        pubg [{].*?^        [}]', source)
           if not flavor_match:
               raise SystemExit("Could not locate existing identity flavor block.")
           if "pes17 {" not in source:
@@ -91,7 +91,7 @@ jobs:
               raise SystemExit("Expected exactly one default launcher alias target.")
           xml = xml.replace(old_target, 'android:targetActivity="com.winlator.cmod.CustomPesHomeActivity"', 1)
 
-          activity_match = re.search(r'(?m)^        <activity\\s*\\n            android:name="com\\.winlator\\.cmod\\.MainActivity"', xml)
+          activity_match = re.search(r'(?m)^        <activity[ ]*\n            android:name="com[.]winlator[.]cmod[.]MainActivity"', xml)
           if not activity_match:
               raise SystemExit("Could not locate MainActivity declaration.")
           activity = '''        <activity
