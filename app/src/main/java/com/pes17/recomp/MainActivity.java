@@ -1,41 +1,102 @@
 package com.pes17.recomp;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+
 public class MainActivity extends Activity {
-    // A ponte para o C++
+    private static final int PICK_EXECUTABLE = 1701;
+
     public native String getNativeMessage();
+    public native String inspectExecutable(String path);
+
+    private TextView status;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        
-        // Cria a tela para mostrar o status
-        TextView textView = new TextView(this);
-        textView.setTextSize(18);
-        textView.setPadding(40, 40, 40, 40);
-        textView.setText("Iniciando o app...\n");
-        setContentView(textView);
 
-        // Tenta carregar a biblioteca C++
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(32, 32, 32, 32);
+
+        status = new TextView(this);
+        status.setTextSize(16);
+        status.setText("Iniciando runtime nativo...");
+        layout.addView(status, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        Button selectButton = new Button(this);
+        selectButton.setText("Selecionar PES2017.exe");
+        selectButton.setOnClickListener(v -> selectExecutable());
+        layout.addView(selectButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(layout);
+        setContentView(scroll);
+
         try {
             System.loadLibrary("pes17");
-            textView.append("✅ libpes17.so carregada!\n");
+            status.setText("Biblioteca nativa carregada.\n" + getNativeMessage()
+                    + "\n\nSelecione o PES2017.exe para validar o executável.");
         } catch (Throwable t) {
-            textView.append("❌ Erro ao carregar libpes17.so:\n" + t.getMessage());
+            status.setText("Falha ao carregar libpes17.so:\n" + t.getMessage());
+            Log.e("PES17", "Falha ao carregar runtime", t);
+        }
+    }
+
+    private void selectExecutable() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, PICK_EXECUTABLE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_EXECUTABLE || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
             return;
         }
 
-        // Tenta chamar a função do C++
-        try {
-            String msg = getNativeMessage();
-            textView.append("✅ Ponte JNI funcionou:\n" + msg);
-        } catch (Throwable t) {
-            textView.append("❌ Erro na Ponte JNI:\n" + t.getMessage());
-            Log.e("PES17", "Erro JNI", t);
-        }
+        status.setText("Copiando executável para a área privada do app...");
+        new Thread(() -> {
+            try {
+                Uri uri = data.getData();
+                File target = new File(getCacheDir(), "PES2017-selected.exe");
+                try (InputStream input = getContentResolver().openInputStream(uri);
+                     FileOutputStream output = new FileOutputStream(target)) {
+                    if (input == null) {
+                        throw new IllegalStateException("Não foi possível abrir o arquivo selecionado.");
+                    }
+                    byte[] buffer = new byte[1024 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
+                    }
+                    output.flush();
+                }
+
+                String report = inspectExecutable(target.getAbsolutePath());
+                runOnUiThread(() -> status.setText(report));
+            } catch (Exception e) {
+                Log.e("PES17", "Falha ao inspecionar executável", e);
+                runOnUiThread(() -> status.setText(
+                        "Erro ao analisar o arquivo:\n" + e.getMessage()));
+            }
+        }).start();
     }
 }
