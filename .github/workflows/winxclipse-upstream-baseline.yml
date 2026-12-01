@@ -1,5 +1,5 @@
-# CI workflow: baseline build of pinned WinXclipse source; packaging workaround is applied only in the temporary CI checkout.
-# Duplicate libfakeinput is handled by a CI-only pickFirst rule injected into the pinned checkout.
+# CI workflow: build the pinned WinXclipse submodule; CI-only packaging workaround is never committed upstream.
+# Duplicate libfakeinput is handled by a CI-only pickFirst rule in the checked-out submodule.
 name: WinXclipse upstream baseline
 
 on:
@@ -9,6 +9,7 @@ on:
       - winxclipse-engine
     paths:
       - ".github/workflows/winxclipse-upstream-baseline.yml"
+      - ".gitmodules"
 
 permissions:
   contents: read
@@ -53,7 +54,7 @@ jobs:
           keytool -genkeypair -v -keystore app/winxclipse-update.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=CI Build,O=PES17 Runtime,C=BR" -keyalg RSA -keysize 2048 -validity 10000
 
       - name: Apply CI-only duplicate native library packaging fix
-        working-directory: ${{ runner.temp }}/WinXclipse
+        working-directory: ${{ github.workspace }}/engine/WinXclipse
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -72,7 +73,7 @@ jobs:
           PY
 
       - name: Build WinXclipse APK (CI packaging workaround only)
-        working-directory: ${{ runner.temp }}/WinXclipse
+        working-directory: ${{ github.workspace }}/engine/WinXclipse
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleWinxclipseDebug
@@ -81,7 +82,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: winxclipse-v0.9.6-upstream-baseline
-          path: ${{ runner.temp }}/WinXclipse/app/build/outputs/apk/winxclipse/debug/*.apk
+          path: ${{ github.workspace }}/engine/WinXclipse/app/build/outputs/apk/winxclipse/debug/*.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -90,4 +91,4 @@ jobs:
         run: |
           echo "WinXclipse source commit: ${{ env.WINXCLIPSE_COMMIT }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Upstream repository: https://github.com/avavo/WinXclipse" >> "$GITHUB_STEP_SUMMARY"
-          echo "This job builds the upstream source in a temporary checkout; it does not copy or modify upstream files in this repository." >> "$GITHUB_STEP_SUMMARY"
+          echo "This job builds the pinned upstream submodule; CI-only packaging changes are applied only in the runner workspace." >> "$GITHUB_STEP_SUMMARY"
