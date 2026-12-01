@@ -1,3 +1,4 @@
+# CI workflow: baseline build of pinned WinXclipse source; packaging workaround is applied only in the temporary CI checkout.
 name: WinXclipse upstream baseline
 
 on:
