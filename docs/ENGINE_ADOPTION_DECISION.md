@@ -2,9 +2,9 @@
 
 Date: 2026-12-01
 Project: netherfiles/PES17_NATIVE_RECOMP
-Working branch: runtime-integration
+Working branch: winxclipse-engine
 Upstream: avavo/WinXclipse
-Pinned reference: v0.9.6, commit cb50f19 (verify full upstream SHA before importing)
+Pinned reference: v0.9.6, commit cb50f19e7a83867a6678de96fa36c831d76c6045
 
 ## Decision
 
@@ -73,3 +73,13 @@ FEXCore is only a CPU translation library, not a complete Android Windows execut
 ## Immediate next task
 
 Create an isolated upstream-based build branch/fork and make the untouched WinXclipse v0.9.6 source compile in GitHub Actions. Only after that succeeds should PES branding and the PES-specific game-folder/launch flow be added.
+
+
+## Status update — 2026-12-01
+
+- The pinned upstream source is now recorded as a Git submodule at `engine/WinXclipse` on the isolated `winxclipse-engine` branch.
+- The submodule points to `cb50f19e7a83867a6678de96fa36c831d76c6045`; nested upstream submodules are initialized recursively by CI.
+- The unmodified upstream application build succeeded in GitHub Actions: run [46764355203](https://github.com/netherfiles/PES17_NATIVE_RECOMP/actions/runs/46764355203).
+- The only build workaround is a CI-runner-only Gradle `pickFirst` for duplicate `libfakeinput.so`; no upstream runtime source is edited by this workaround.
+- The uploaded artifact is a baseline/debug APK, signed with a temporary CI key. It is not yet the PES-specialized app and is not signed with the installed WinXclipse release key.
+- The next implementation stage is to build from the checked-in submodule and then add the PES-specific entry/launcher flow while preserving the upstream runtime architecture and licenses.
