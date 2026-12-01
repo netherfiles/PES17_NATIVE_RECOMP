@@ -59,24 +59,15 @@ jobs:
 
           path = Path("app/build.gradle")
           source = path.read_text()
-          old = """    packagingOptions {
-                jniLibs {
-                    useLegacyPackaging = true
-                }
-            }"""
-          new = """    packagingOptions {
-                jniLibs {
-                    useLegacyPackaging = true
-                    pickFirsts += ['**/libfakeinput.so']
-                }
-            }"""
-          if source.count(old) != 1:
-              raise SystemExit("Expected exactly one packagingOptions/jniLibs block; refusing to patch.")
-          path.write_text(source.replace(old, new, 1))
-          check = path.read_text()
-          if check.count("pickFirsts += ['**/libfakeinput.so']") != 1:
+          marker = "useLegacyPackaging = true"
+          addition = marker + "\\n            pickFirsts += ['**/libfakeinput.so']"
+          if source.count(marker) != 1:
+              raise SystemExit(f"Expected one useLegacyPackaging marker, found {source.count(marker)}")
+          patched = source.replace(marker, addition, 1)
+          if patched.count("pickFirsts += ['**/libfakeinput.so']") != 1:
               raise SystemExit("pickFirst verification failed.")
-          print("Verified: Gradle will package one fakeinput library instead of failing on the duplicate.")
+          path.write_text(patched)
+          print("Verified CI-only pickFirst rule for duplicate libfakeinput.so.")
           PY
 
       - name: Build WinXclipse APK (CI packaging workaround only)
