@@ -6,9 +6,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(ANDROID)
-    # Biblioteca nativa carregada pelo Android via JNI.
+    # Primeira etapa nativa no Android: JNI + parser PE32 compartilhado com o host.
     add_library(pes17 SHARED
         jni_bridge.cpp
+        runtime/pe/pe_image.cpp
+    )
+
+    target_include_directories(pes17 PRIVATE
+        runtime
     )
 
     target_compile_options(pes17 PRIVATE
