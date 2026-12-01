@@ -63,14 +63,19 @@ jobs:
           from pathlib import Path
           p = Path("app/src/main/cpp/CMakeLists.txt")
           s = p.read_text()
-          old = '''set_target_properties(fakeinput PROPERTIES
-          LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")'''
-          new = '''set_target_properties(fakeinput PROPERTIES
-          LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fakeinput")'''
-          if old not in s:
-              raise SystemExit("Expected fakeinput output-directory block not found; refusing to patch unknown source")
-          p.write_text(s.replace(old, new, 1))
-          print("Moved fakeinput CMake output outside jniLibs to prevent duplicate APK packaging.")
+          import re
+          pattern = r'(set_target_properties\\(fakeinput PROPERTIES\\s+LIBRARY_OUTPUT_DIRECTORY\\s+)"[^"]+"(\\s*\\))'
+          s2, count = re.subn(
+              pattern,
+              r'\\1"${CMAKE_CURRENT_BINARY_DIR}/fakeinput"\\2',
+              s,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if count != 1:
+              raise SystemExit(f"Expected exactly one fakeinput output-directory declaration; found {count}. Refusing to patch.")
+          p.write_text(s2)
+          print("Verified fakeinput target and moved its output outside jniLibs for CI packaging.")
           PY
 
       - name: Build WinXclipse APK (CI packaging workaround only)
