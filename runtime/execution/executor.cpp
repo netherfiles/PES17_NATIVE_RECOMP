@@ -60,13 +60,8 @@ Executor::effectiveAddress(
             memory.scale;
     }
 
-    address +=
-        static_cast<std::uint64_t>(
-            memory.displacement);
-
-    if (address > 0xffffffffULL)
-        return std::nullopt;
-
+    // x86 effective-address arithmetic wraps modulo 2^32.
+    address += static_cast<std::uint32_t>(memory.displacement);
     return static_cast<std::uint32_t>(address);
 }
 
@@ -76,14 +71,20 @@ Executor::readOperand(
 
     switch (operand.kind) {
         case ir::OperandKind::Register:
-            return state_.reg(operand.reg);
+            return state_.readRegister(operand.reg, operand.width);
 
-        case ir::OperandKind::Immediate:
-            return static_cast<std::uint32_t>(
-                operand.immediate);
+        case ir::OperandKind::Immediate: {
+            const unsigned width = operand.width ? operand.width : 32;
+            const std::uint32_t value = static_cast<std::uint32_t>(operand.immediate);
+            if (width == 8) return value & 0xffu;
+            if (width == 16) return value & 0xffffu;
+            if (width == 32) return value;
+            return std::nullopt;
+        }
 
         case ir::OperandKind::Memory: {
-            if (operand.width != 32)
+            const unsigned width = operand.width ? operand.width : operand.memory.width;
+            if (width != 8 && width != 16 && width != 32)
                 return std::nullopt;
 
             const auto address =
@@ -92,6 +93,14 @@ Executor::readOperand(
             if (!address)
                 return std::nullopt;
 
+            if (width == 8) {
+                const auto value = state_.memory.read8(*address);
+                return value ? std::optional<std::uint32_t>(*value) : std::nullopt;
+            }
+            if (width == 16) {
+                const auto value = state_.memory.read16(*address);
+                return value ? std::optional<std::uint32_t>(*value) : std::nullopt;
+            }
             return state_.memory.read32(*address);
         }
 
@@ -108,11 +117,11 @@ bool Executor::writeOperand(
 
     switch (operand.kind) {
         case ir::OperandKind::Register:
-            state_.reg(operand.reg) = value;
-            return true;
+            return state_.writeRegister(operand.reg, operand.width, value);
 
         case ir::OperandKind::Memory: {
-            if (operand.width != 32)
+            const unsigned width = operand.width ? operand.width : operand.memory.width;
+            if (width != 8 && width != 16 && width != 32)
                 return false;
 
             const auto address =
@@ -121,9 +130,9 @@ bool Executor::writeOperand(
             if (!address)
                 return false;
 
-            return state_.memory.write32(
-                *address,
-                value);
+            if (width == 8) return state_.memory.write8(*address, static_cast<std::uint8_t>(value));
+            if (width == 16) return state_.memory.write16(*address, static_cast<std::uint16_t>(value));
+            return state_.memory.write32(*address, value);
         }
 
         case ir::OperandKind::Immediate:
