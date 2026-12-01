@@ -65,3 +65,9 @@ At audit time:
 3. Archive the successful baseline APK and record its checksum, package ID, version and native libraries.
 4. Only then import/fork the source into this repository and start PES-specific launcher work on this isolated branch.
 5. Keep main and runtime-integration untouched.
+
+## CI correction after first attempt
+
+The first run (46757448464) completed source checkout, submodule checkout, and Java 17 setup, then failed in android-actions/setup-android@v3 because that action's default package list requests the obsolete SDK package named `tools` (sdkmanager reported: Failed to find package 'tools'). This failure occurred before Android SDK package installation, Gradle configuration, or native compilation; it says nothing yet about WinXclipse source compatibility.
+
+The workflow was corrected in commit 9d8d91723c90f25c823b5c000aafa12e3cc66d9e to request only `platform-tools` from setup-android. The next run is 46757681692. At the time of this update it was queued/in progress before Android SDK setup; compilation has still not been attempted.
