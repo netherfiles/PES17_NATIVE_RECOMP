@@ -69,7 +69,35 @@ std::uint8_t operandWidth(const ir::Operand& operand) {
 }
 
 std::string registerEnumExpr(ir::Register reg) {
-    return "pes17::ir::Register::" + std::string(ir::registerName(reg));
+    using R = ir::Register;
+    switch (reg) {
+        case R::EAX: return "pes17::ir::Register::EAX";
+        case R::EBX: return "pes17::ir::Register::EBX";
+        case R::ECX: return "pes17::ir::Register::ECX";
+        case R::EDX: return "pes17::ir::Register::EDX";
+        case R::ESI: return "pes17::ir::Register::ESI";
+        case R::EDI: return "pes17::ir::Register::EDI";
+        case R::EBP: return "pes17::ir::Register::EBP";
+        case R::ESP: return "pes17::ir::Register::ESP";
+        case R::AX: return "pes17::ir::Register::AX";
+        case R::BX: return "pes17::ir::Register::BX";
+        case R::CX: return "pes17::ir::Register::CX";
+        case R::DX: return "pes17::ir::Register::DX";
+        case R::SI: return "pes17::ir::Register::SI";
+        case R::DI: return "pes17::ir::Register::DI";
+        case R::BP: return "pes17::ir::Register::BP";
+        case R::SP: return "pes17::ir::Register::SP";
+        case R::AL: return "pes17::ir::Register::AL";
+        case R::AH: return "pes17::ir::Register::AH";
+        case R::BL: return "pes17::ir::Register::BL";
+        case R::BH: return "pes17::ir::Register::BH";
+        case R::CL: return "pes17::ir::Register::CL";
+        case R::CH: return "pes17::ir::Register::CH";
+        case R::DL: return "pes17::ir::Register::DL";
+        case R::DH: return "pes17::ir::Register::DH";
+        case R::None: return {};
+    }
+    return {};
 }
 
 std::string immediateExpr(std::int64_t value) {
