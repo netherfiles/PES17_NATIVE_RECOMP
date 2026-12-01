@@ -10,6 +10,7 @@ if(ANDROID)
     add_library(pes17 SHARED
         jni_bridge.cpp
         runtime/pe/pe_image.cpp
+        runtime/pe/pe_mapped_image.cpp
     )
 
     target_include_directories(pes17 PRIVATE
@@ -32,6 +33,7 @@ else()
         runtime/main.cpp
         runtime/core/build_info.cpp
         runtime/pe/pe_image.cpp
+        runtime/pe/pe_mapped_image.cpp
         runtime/pe/pe_image_test.cpp
         runtime/x86/decoder.cpp
         runtime/analysis/basic_block_builder.cpp
