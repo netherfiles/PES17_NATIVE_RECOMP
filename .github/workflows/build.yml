@@ -1,6 +1,8 @@
 name: Build APK Android
 
 on:
+  push:
+    branches: [runtime-integration]
   workflow_dispatch:
 
 permissions:
