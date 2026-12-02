@@ -53,10 +53,21 @@ public final class CustomPesHomeActivity extends MainActivity {
     private Button launchButton;
     private Uri selectedTree;
     private boolean busy;
+    private boolean runtimeReady;
 
     @Override
     protected boolean useCustomPesHome() {
         return true;
+    }
+
+    @Override
+    protected void onRuntimeReady() {
+        super.onRuntimeReady();
+        runtimeReady = true;
+        if (validationStatus != null) {
+            validationStatus.setText("Motor pronto. O ambiente do PES 2017 pode ser preparado.");
+            refreshSelection();
+        }
     }
 
     @Override
@@ -197,16 +208,22 @@ public final class CustomPesHomeActivity extends MainActivity {
         }
         boolean valid = isValidGameFolder(directory);
         folderStatus.setText(directory.getName() != null ? directory.getName() : "Pasta selecionada");
-        validationStatus.setText(valid
-                ? (importedFromCurrentSelection()
-                    ? "PES2017.exe pronto. Arquivos já importados para o ambiente do jogo."
-                    : "PES2017.exe encontrado. O jogo será copiado após sua confirmação.")
-                : "Não encontrei PES2017.exe diretamente nesta pasta. Escolha a pasta principal do jogo.");
-        launchButton.setEnabled(valid && !busy);
+        validationStatus.setText(!valid
+                ? "Não encontrei PES2017.exe diretamente nesta pasta. Escolha a pasta principal do jogo."
+                : !runtimeReady
+                    ? "PES2017.exe encontrado. A preparação inicial do motor ainda está em andamento."
+                    : importedFromCurrentSelection()
+                        ? "PES2017.exe pronto. Arquivos já importados para o ambiente do jogo."
+                        : "PES2017.exe encontrado. O jogo será copiado após sua confirmação.");
+        launchButton.setEnabled(valid && runtimeReady && !busy);
     }
 
     private void prepareLaunch() {
         if (busy) return;
+        if (!runtimeReady) {
+            showError("O motor ainda está preparando os arquivos iniciais. Aguarde a mensagem de motor pronto e tente novamente.");
+            return;
+        }
         DocumentFile directory = selectedDirectory();
         if (!isValidGameFolder(directory)) {
             refreshSelection();
@@ -330,6 +347,10 @@ public final class CustomPesHomeActivity extends MainActivity {
     }
 
     private void ensureContainerAndLaunch() {
+        if (!runtimeReady) {
+            setBusy(false, "Aguarde a preparação inicial do motor antes de criar o ambiente Wine.");
+            return;
+        }
         setBusy(true, "Preparando o ambiente Wine exclusivo do PES 2017...");
         ContainerManager manager = new ContainerManager(this);
         int savedId = prefs().getInt(KEY_CONTAINER_ID, 0);
@@ -363,7 +384,9 @@ public final class CustomPesHomeActivity extends MainActivity {
         } catch (Exception error) {
             Log.e(TAG, "Falha ao preparar container", error);
             setBusy(false, "");
-            showError("Falha ao preparar o ambiente: " + error.getMessage());
+            Log.e(TAG, "Falha ao preparar o ambiente Wine", error);
+            showError("Falha ao preparar o ambiente: " + error.getClass().getSimpleName()
+                    + (error.getMessage() == null ? "" : " — " + error.getMessage()));
         }
     }
 
@@ -398,7 +421,7 @@ public final class CustomPesHomeActivity extends MainActivity {
     private void setBusy(boolean value, String message) {
         busy = value;
         if (launchButton != null) {
-            launchButton.setEnabled(!value && isValidGameFolder(selectedDirectory()));
+            launchButton.setEnabled(!value && runtimeReady && isValidGameFolder(selectedDirectory()));
             launchButton.setText(value ? "PREPARANDO..." : "JOGAR PES 2017");
         }
         if (validationStatus != null && message != null && !message.isEmpty()) validationStatus.setText(message);
