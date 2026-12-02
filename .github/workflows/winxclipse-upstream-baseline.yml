@@ -98,9 +98,22 @@ jobs:
                   raise SystemExit("Could not locate MainActivity customization hook.")
               main_source = main_source.replace(
                   hook_anchor,
-                  "    protected boolean useCustomPesHome() { return false; }\n\n" + hook_anchor,
+                  "    protected boolean useCustomPesHome() { return false; }\n"
+                  "    protected void onRuntimeReady() {}\n\n" + hook_anchor,
                   1
               )
+
+          ready_anchor = """    private void requestStorageAccessAfterInstallation() {
+                  if (!requestLegacyStoragePermissions()) showUsbStorageAccessIfNeeded();
+              }"""
+          ready_replacement = """    private void requestStorageAccessAfterInstallation() {
+                  if (!requestLegacyStoragePermissions()) showUsbStorageAccessIfNeeded();
+                  onRuntimeReady();
+              }"""
+          if "onRuntimeReady();" not in main_source:
+              if main_source.count(ready_anchor) != 1:
+                  raise SystemExit("Could not locate runtime-ready callback.")
+              main_source = main_source.replace(ready_anchor, ready_replacement, 1)
           startup_anchor = """        // Initialize SaveManager and ContainerManager
                   saveManager = new SaveManager(this);
                   containerManager = new ContainerManager(this);
