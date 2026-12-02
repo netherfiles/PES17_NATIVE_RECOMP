@@ -71,6 +71,19 @@ public final class CustomPesHomeActivity extends MainActivity {
     }
 
     @Override
+    protected void onRuntimePreparationFailed(String reason) {
+        runtimeReady = false;
+        if (launchButton != null) launchButton.setEnabled(false);
+        if (validationStatus != null) {
+            String detail = reason == null || reason.trim().isEmpty()
+                    ? "O instalador não informou o motivo."
+                    : reason;
+            validationStatus.setText("Falha na preparação inicial do motor: " + detail
+                    + " Feche e abra o PES 2017 Native para tentar novamente.");
+        }
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         selectedTree = readSavedTree();
