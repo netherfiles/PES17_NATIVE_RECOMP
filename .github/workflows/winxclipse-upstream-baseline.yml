@@ -99,7 +99,9 @@ jobs:
               main_source = main_source.replace(
                   hook_anchor,
                   "    protected boolean useCustomPesHome() { return false; }\n"
-                  "    protected void onRuntimeReady() {}\n\n" + hook_anchor,
+                  "    protected void onRuntimeReady() {}\n"
+                  "    protected void onRuntimePreparationFailed(String reason) {}\n"
+                  "    public final void reportRuntimePreparationFailure(String reason) { onRuntimePreparationFailed(reason); }\n\n" + hook_anchor,
                   1
               )
 
@@ -134,6 +136,21 @@ jobs:
                   raise SystemExit("Could not locate MainActivity startup branch.")
               main_source = main_source.replace(startup_anchor, startup_replacement, 1)
           main_activity.write_text(main_source)
+
+          # Surface failed first-boot extraction to the custom launcher instead of
+          # leaving it indefinitely on the generic "preparation in progress" text.
+          installer = engine / "app/src/main/java/com/winlator/cmod/xenvironment/ImageFsInstaller.java"
+          installer_source = installer.read_text()
+          failure_anchor = "                } else AppUtils.showToast(activity, R.string.unable_to_install_system_files);"
+          failure_replacement = """                } else {
+                      activity.reportRuntimePreparationFailure("ImageFS/Wine/dependency preparation failed. Check free storage and restart the app to retry.");
+                      AppUtils.showToast(activity, R.string.unable_to_install_system_files);
+                  }"""
+          if "reportRuntimePreparationFailure(" not in installer_source:
+              if installer_source.count(failure_anchor) != 1:
+                  raise SystemExit("Could not locate ImageFS preparation failure callback.")
+              installer_source = installer_source.replace(failure_anchor, failure_replacement, 1)
+          installer.write_text(installer_source)
 
           manifest = engine / "app/src/main/AndroidManifest.xml"
           xml = manifest.read_text()
