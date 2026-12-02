@@ -79,7 +79,7 @@ public final class CustomPesHomeActivity extends MainActivity {
                     ? "O instalador não informou o motivo."
                     : reason;
             validationStatus.setText("Falha na preparação inicial do motor: " + detail
-                    + " Feche e abra o PES 2017 Native para tentar novamente.");
+                    + " O botão de jogar permanecerá bloqueado. Feche e abra o PES 2017 Native para tentar novamente.");
         }
     }
 
