@@ -198,6 +198,39 @@ bool emitInstruction(
     out << "\n";
 
     switch (instruction.opcode) {
+        case ir::Opcode::MoveZeroExtend: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& dst = instruction.operands[0];
+            const auto& src = instruction.operands[1];
+            if (dst.kind != ir::OperandKind::Register || dst.width != 32 ||
+                (src.width != 8 && src.width != 16)) {
+                error = "MOVZX requires a 32-bit register destination and an 8/16-bit source at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            const std::string value = "movzx_" + suffix;
+            if (src.kind == ir::OperandKind::Register) {
+                if (src.reg == ir::Register::None || src.regBitOffset > 8) {
+                    error = "Unsupported MOVZX source register at 0x" + hexAddress(instruction.sourceAddress);
+                    return false;
+                }
+                const std::uint32_t mask = src.width == 8 ? 0xffu : 0xffffu;
+                out << "        const std::uint32_t " << value << " = ("
+                    << regExpr(src.reg) << " >> " << static_cast<unsigned>(src.regBitOffset)
+                    << "u) & " << immediateExpr(mask) << ";\n";
+            } else if (src.kind == ir::OperandKind::Memory) {
+                const char* reader = src.width == 8 ? "read8" : "read16";
+                out << "        const auto " << value << "_read = state.memory." << reader
+                    << "(" << addressExpr(src.memory) << ");\n"
+                    << "        if (!" << value << "_read) return false;\n"
+                    << "        const std::uint32_t " << value << " = static_cast<std::uint32_t>(*"
+                    << value << "_read);\n";
+            } else {
+                error = "Invalid MOVZX source operand at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            return emitWrite(out, dst, value, error);
+        }
+
         case ir::Opcode::Move:
         case ir::Opcode::Load:
         case ir::Opcode::Store: {
