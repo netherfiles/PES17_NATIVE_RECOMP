@@ -211,8 +211,7 @@ bool emitInstruction(
             return true;
         }
 
-        case ir::Opcode::FpuCompareFlags:
-        case ir::Opcode::FpuCompareFlagsPop: {
+        case ir::Opcode::FpuCompareFlags: {
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& lhs = instruction.operands[0];
             const auto& rhs = instruction.operands[1];
@@ -225,7 +224,6 @@ bool emitInstruction(
                 << "        state.flags.of = false; state.flags.sf = false;\n"
                 << "        if (std::isnan(fpu_lhs_" << suffix << ") || std::isnan(fpu_rhs_" << suffix << ")) { state.flags.zf = true; state.flags.pf = true; state.flags.cf = true; }\n"
                 << "        else { state.flags.zf = fpu_lhs_" << suffix << " == fpu_rhs_" << suffix << "; state.flags.pf = false; state.flags.cf = fpu_lhs_" << suffix << " < fpu_rhs_" << suffix << "; }\n";
-            if (instruction.opcode == ir::Opcode::FpuCompareFlagsPop) out << "        state.popFpu();\n";
             return true;
         }
 
