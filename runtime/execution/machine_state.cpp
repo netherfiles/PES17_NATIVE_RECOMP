@@ -85,6 +85,14 @@ bool GuestMemory::write16(std::uint32_t address, std::uint16_t value) {
     return true;
 }
 
+std::optional<std::uint64_t> GuestMemory::read64(std::uint32_t address) const {
+    const auto offset = offsetFor(address, sizeof(std::uint64_t));
+    if (!offset) return std::nullopt;
+    std::uint64_t value = 0;
+    std::memcpy(&value, data_.data() + *offset, sizeof(value));
+    return value;
+}
+
 bool GuestMemory::write32(
     std::uint32_t address,
     std::uint32_t value) {
@@ -100,6 +108,12 @@ bool GuestMemory::write32(
         &value,
         sizeof(value));
 
+    return true;
+}
+bool GuestMemory::write64(std::uint32_t address, std::uint64_t value) {
+    const auto offset = offsetFor(address, sizeof(value));
+    if (!offset) return false;
+    std::memcpy(data_.data() + *offset, &value, sizeof(value));
     return true;
 }
 
@@ -148,6 +162,15 @@ long double& MachineState::fpu(std::size_t logicalIndex) {
 long double MachineState::fpu(std::size_t logicalIndex) const {
     if (logicalIndex >= fpuRegisters_.size()) throw std::out_of_range("Invalid x87 stack index");
     return fpuRegisters_[(static_cast<std::size_t>(fpuTop_) + logicalIndex) & 7u];
+}
+
+void MachineState::pushFpu(long double value) {
+    fpuTop_ = static_cast<std::uint8_t>((fpuTop_ - 1u) & 7u);
+    fpuRegisters_[fpuTop_] = value;
+}
+
+void MachineState::popFpu() {
+    fpuTop_ = static_cast<std::uint8_t>((fpuTop_ + 1u) & 7u);
 }
 
 }
