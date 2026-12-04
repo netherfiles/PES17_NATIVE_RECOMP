@@ -246,11 +246,11 @@ bool emitInstruction(
             if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
             const char* operation = instruction.opcode == ir::Opcode::And ? "&" : "|";
             out << "        const std::uint32_t value_" << suffix << " = lhs_" << suffix
-                << " " << operation << " rhs_" << suffix << ";\\n"
-                << "        state.flags.cf = false;\\n"
-                << "        state.flags.of = false;\\n"
-                << "        state.flags.zf = value_" << suffix << " == 0;\\n"
-                << "        state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\\n";
+                << " " << operation << " rhs_" << suffix << ";\n"
+                << "        state.flags.cf = false;\n"
+                << "        state.flags.of = false;\n"
+                << "        state.flags.zf = value_" << suffix << " == 0;\n"
+                << "        state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
@@ -259,20 +259,20 @@ bool emitInstruction(
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
             if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
             const bool arithmetic = instruction.originalMnemonic == "sar";
-            out << "        const std::uint32_t count_" << suffix << " = rhs_" << suffix << " & 0x1fu;\\n"
+            out << "        const std::uint32_t count_" << suffix << " = rhs_" << suffix << " & 0x1fu;\n"
                 << "        const std::uint32_t value_" << suffix << " = count_" << suffix << " == 0 ? lhs_" << suffix
                 << " : ";
             if (arithmetic)
-                out << "static_cast<std::uint32_t>(static_cast<std::int32_t>(lhs_" << suffix << ") >> count_" << suffix << ");\\n";
+                out << "static_cast<std::uint32_t>(static_cast<std::int32_t>(lhs_" << suffix << ") >> count_" << suffix << ");\n";
             else
-                out << "(lhs_" << suffix << " >> count_" << suffix << ");\\n";
-            out << "        if (count_" << suffix << " != 0) {\\n"
-                << "            state.flags.cf = ((lhs_" << suffix << " >> (count_" << suffix << " - 1u)) & 1u) != 0;\\n"
-                << "            state.flags.zf = value_" << suffix << " == 0;\\n"
-                << "            state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\\n"
+                out << "(lhs_" << suffix << " >> count_" << suffix << ");\n";
+            out << "        if (count_" << suffix << " != 0) {\n"
+                << "            state.flags.cf = ((lhs_" << suffix << " >> (count_" << suffix << " - 1u)) & 1u) != 0;\n"
+                << "            state.flags.zf = value_" << suffix << " == 0;\n"
+                << "            state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\n"
                 << "            if (count_" << suffix << " == 1u) state.flags.of = "
-                << (arithmetic ? "false" : "(lhs_" + suffix + " & 0x80000000u) != 0") << ";\\n"
-                << "        }\\n";
+                << (arithmetic ? "false" : "(lhs_" + suffix + " & 0x80000000u) != 0") << ";\n"
+                << "        }\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
