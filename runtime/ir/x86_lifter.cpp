@@ -111,6 +111,11 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_TEST: result.opcode = Opcode::Test; setMathFlags(); break;
         case X86_INS_MOVZX: result.opcode = Opcode::MoveZeroExtend; break;
         case X86_INS_JA: result.opcode = Opcode::BranchIfAbove; break;
+        case X86_INS_JAE: result.opcode = Opcode::BranchIfAboveEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_JB: result.opcode = Opcode::BranchIfBelow; result.flagsRead = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_JBE: result.opcode = Opcode::BranchIfBelowEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_JG: result.opcode = Opcode::BranchIfGreater; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF); break;
+        case X86_INS_JGE: result.opcode = Opcode::BranchIfGreaterEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF); break;
         case X86_INS_SETE: result.opcode = Opcode::SetIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_SBB: result.opcode = Opcode::SubtractWithBorrow; setMathFlags(); break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
