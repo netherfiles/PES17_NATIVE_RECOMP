@@ -361,7 +361,12 @@ bool emitInstruction(
         }
 
         // ADICIONADO BRANCH IF ABOVE (JA)
-        case ir::Opcode::BranchIfAbove: {
+        case ir::Opcode::BranchIfAbove:
+        case ir::Opcode::BranchIfAboveEqual:
+        case ir::Opcode::BranchIfBelow:
+        case ir::Opcode::BranchIfBelowEqual:
+        case ir::Opcode::BranchIfGreater:
+        case ir::Opcode::BranchIfGreaterEqual: {
             if (!instruction.hasTarget) {
                 error = "Conditional branch without target at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
@@ -373,7 +378,17 @@ bool emitInstruction(
                 error = "Conditional branch has no fallthrough at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            out << "        if (!state.flags.cf && !state.flags.zf) goto " << blockLabel(instruction.target) << ";\n"
+            const char* condition = "false";
+            switch (instruction.opcode) {
+                case ir::Opcode::BranchIfAbove: condition = "!state.flags.cf && !state.flags.zf"; break;
+                case ir::Opcode::BranchIfAboveEqual: condition = "!state.flags.cf"; break;
+                case ir::Opcode::BranchIfBelow: condition = "state.flags.cf"; break;
+                case ir::Opcode::BranchIfBelowEqual: condition = "state.flags.cf || state.flags.zf"; break;
+                case ir::Opcode::BranchIfGreater: condition = "!state.flags.zf && (state.flags.sf == state.flags.of)"; break;
+                case ir::Opcode::BranchIfGreaterEqual: condition = "state.flags.sf == state.flags.of"; break;
+                default: break;
+            }
+            out << "        if (" << condition << ") goto " << blockLabel(instruction.target) << ";\n"
                 << "        goto " << blockLabel(fallthrough) << ";\n";
             return true;
         }
@@ -544,6 +559,11 @@ GeneratedCode CppGenerator::generate(
             last.opcode == ir::Opcode::BranchIfEqual ||
             last.opcode == ir::Opcode::BranchIfNotEqual ||
             last.opcode == ir::Opcode::BranchIfAbove ||
+            last.opcode == ir::Opcode::BranchIfAboveEqual ||
+            last.opcode == ir::Opcode::BranchIfBelow ||
+            last.opcode == ir::Opcode::BranchIfBelowEqual ||
+            last.opcode == ir::Opcode::BranchIfGreater ||
+            last.opcode == ir::Opcode::BranchIfGreaterEqual ||
             last.opcode == ir::Opcode::Return ||
             last.opcode == ir::Opcode::CallDirect ||
             last.opcode == ir::Opcode::CallIndirect;
