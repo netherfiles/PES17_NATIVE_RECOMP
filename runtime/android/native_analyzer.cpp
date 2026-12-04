@@ -9,10 +9,22 @@
 #include "pe/pe_image.h"
 #include "x86/decoder.h"
 
+#ifndef PES17_BUILD_COMMIT
+#define PES17_BUILD_COMMIT "local"
+#endif
+#ifndef PES17_BUILD_RUN_ID
+#define PES17_BUILD_RUN_ID "local"
+#endif
+
 namespace pes17::android {
 std::string analyzeExecutable(const std::string& executablePath, const std::string& outputDirectory) {
     std::ostringstream report;
-    report << "PES 2017 NATIVE RECOMPILER\nPipeline nativo Android / ARM64\n================================\n";
+    report << "PES 2017 NATIVE RECOMPILER\n"
+           << "Pipeline nativo Android / ARM64\n"
+           << "Build commit: " << PES17_BUILD_COMMIT << "\n"
+           << "GitHub Actions run: " << PES17_BUILD_RUN_ID << "\n"
+           << "Versão do analisador: 0.1.1\n"
+           << "================================\n";
     PeImage image;
     if (!image.load(executablePath)) { report << "ERRO PE: " << image.error() << "\n"; return report.str(); }
     report << "PE: válido\nMachine: 0x" << std::hex << image.machine()
