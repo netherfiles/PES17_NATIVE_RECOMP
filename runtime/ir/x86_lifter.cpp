@@ -33,6 +33,11 @@ Operand liftOperand(const x86::DecodedInstruction::Operand& source) {
 
     switch (source.kind) {
         case SourceKind::Register:
+            if (source.reg >= X86_REG_ST0 && source.reg <= X86_REG_ST7) {
+                result.kind = OperandKind::FpuRegister;
+                result.fpuIndex = static_cast<std::uint8_t>(source.reg - X86_REG_ST0);
+                break;
+            }
             result.kind = OperandKind::Register;
             result.reg = mapRegister(source.reg);
             switch (source.reg) {
@@ -125,7 +130,11 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_SBB: result.opcode = Opcode::SubtractWithBorrow; setMathFlags(); break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
         case X86_INS_PUSHFD: result.opcode = Opcode::PushFlags; break;
-        case X86_INS_FCMOVU: result.opcode = Opcode::Fcmovu; break;
+        case X86_INS_FCMOVU: result.opcode = Opcode::Fcmovu; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
+        case X86_INS_FCOMI:
+        case X86_INS_FUCOMI:
+        case X86_INS_FCOMIP:
+        case X86_INS_FUCOMIP: result.opcode = Opcode::FpuCompareFlags; result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::PF) | static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::OF) | static_cast<std::uint8_t>(Flag::SF); break;
 
         // Instruções do Claude (Matemática e Ponto Flutuante)
         case X86_INS_AND: result.opcode = Opcode::And; setMathFlags(); break;
