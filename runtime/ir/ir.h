@@ -8,7 +8,7 @@
 namespace pes17::ir {
 
 enum class Flag : std::uint8_t {
-    ZF = 1 << 0, CF = 1 << 1, SF = 1 << 2, OF = 1 << 3
+    ZF = 1 << 0, CF = 1 << 1, SF = 1 << 2, OF = 1 << 3, PF = 1 << 4
 };
 
 enum class Opcode {
@@ -21,7 +21,7 @@ enum class Opcode {
     
     // OPCODES NOVOS (AQUI ESTAVA O ERRO)
     And, Or, ShiftRight, 
-    PushFpu, PopFpu, AddFpu, MulFpu, DivFpu,
+    PushFpu, PopFpu, AddFpu, MulFpu, DivFpu, FpuCompareFlags,
     MoveAligned,
     
     Unsupported
