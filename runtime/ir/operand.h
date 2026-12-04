@@ -9,7 +9,8 @@ enum class OperandKind {
     None,
     Register,
     Immediate,
-    Memory
+    Memory,
+    FpuRegister
 };
 
 enum class Register {
@@ -37,6 +38,7 @@ struct Operand {
 
     Register reg = Register::None;
     std::uint8_t regBitOffset = 0;
+    std::uint8_t fpuIndex = 0;
     std::int64_t immediate = 0;
     MemoryOperand memory;
 
