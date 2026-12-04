@@ -52,7 +52,6 @@ public:
     std::uint32_t reg(ir::Register reg) const;
     long double& fpu(std::size_t logicalIndex);
     long double fpu(std::size_t logicalIndex) const;
-    void popFpu();
 
     Flags flags;
     GuestMemory memory;
