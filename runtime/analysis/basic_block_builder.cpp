@@ -30,7 +30,7 @@ BasicBlockBuilder::build(
     const auto* section =
         image_.sectionForRva(rva);
 
-    if (!section)
+    if (!section || !section->executable())
         return std::nullopt;
 
     if (!image_.rvaToFileOffset(rva))
