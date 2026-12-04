@@ -36,6 +36,7 @@ struct Operand {
     OperandKind kind = OperandKind::None;
 
     Register reg = Register::None;
+    std::uint8_t regBitOffset = 0;
     std::int64_t immediate = 0;
     MemoryOperand memory;
 
