@@ -50,6 +50,7 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::AddFpu: return "AddFpu";
         case Opcode::MulFpu: return "MulFpu";
         case Opcode::DivFpu: return "DivFpu";
+        case Opcode::FpuCompareFlags: return "FpuCompareFlags";
         case Opcode::MoveAligned: return "MoveAligned";
         
         case Opcode::Unsupported: return "Unsupported";
