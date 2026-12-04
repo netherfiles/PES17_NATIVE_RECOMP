@@ -130,6 +130,9 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_SBB: result.opcode = Opcode::SubtractWithBorrow; setMathFlags(); break;
         case X86_INS_ADC: result.opcode = Opcode::AddWithCarry; setMathFlags(); break;
         case X86_INS_BSF: result.opcode = Opcode::BitScanForward; result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_BSR: result.opcode = Opcode::BitScanReverse; result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_BSWAP: result.opcode = Opcode::ByteSwap; break;
+        case X86_INS_BT: result.opcode = Opcode::BitTest; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
         case X86_INS_PUSHFD: result.opcode = Opcode::PushFlags; break;
         case X86_INS_FCMOVU: result.opcode = Opcode::Fcmovu; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
