@@ -30,6 +30,8 @@ public:
 
     std::size_t size() const { return data_.size(); }
     bool contains(std::uint32_t address, std::size_t size) const;
+    std::optional<std::uint8_t> read8(std::uint32_t address) const;
+    std::optional<std::uint16_t> read16(std::uint32_t address) const;
     std::optional<std::uint32_t> read32(std::uint32_t address) const;
     bool write32(std::uint32_t address, std::uint32_t value);
 
