@@ -510,7 +510,7 @@ bool emitInstruction(
                 << "        const std::uint32_t value_" << suffix << " = static_cast<std::uint32_t>(wide_" << suffix << ");\n"
                 << "        const std::int64_t signed_wide_" << suffix << " = static_cast<std::int64_t>(static_cast<std::int32_t>(lhs_" << suffix << ")) + static_cast<std::int64_t>(static_cast<std::int32_t>(rhs_" << suffix << ")) + (state.flags.cf ? 1 : 0);\n"
                 << "        state.flags.cf = (wide_" << suffix << " >> 32u) != 0;\n"
-                << "        state.flags.of = signed_wide_" << suffix << " > INT32_MAX || signed_wide_" << suffix << " < INT32_MIN;\n"
+                << "        state.flags.of = signed_wide_" << suffix << " > 2147483647LL || signed_wide_" << suffix << " < (-2147483647LL - 1LL);\n"
                 << "        state.flags.zf = value_" << suffix << " == 0; state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\n"
                 << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
