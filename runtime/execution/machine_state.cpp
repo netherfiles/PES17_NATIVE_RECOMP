@@ -37,6 +37,20 @@ bool GuestMemory::contains(
     return offsetFor(address, size).has_value();
 }
 
+std::optional<std::uint8_t> GuestMemory::read8(std::uint32_t address) const {
+    const auto offset = offsetFor(address, sizeof(std::uint8_t));
+    if (!offset) return std::nullopt;
+    return data_[*offset];
+}
+
+std::optional<std::uint16_t> GuestMemory::read16(std::uint32_t address) const {
+    const auto offset = offsetFor(address, sizeof(std::uint16_t));
+    if (!offset) return std::nullopt;
+    std::uint16_t value = 0;
+    std::memcpy(&value, data_.data() + *offset, sizeof(value));
+    return value;
+}
+
 std::optional<std::uint32_t>
 GuestMemory::read32(
     std::uint32_t address) const {
