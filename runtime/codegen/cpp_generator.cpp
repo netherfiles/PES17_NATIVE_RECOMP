@@ -1,6 +1,7 @@
 #include "cpp_generator.h"
 
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <iomanip>
 #include <set>
@@ -198,6 +199,34 @@ bool emitInstruction(
     out << "\n";
 
     switch (instruction.opcode) {
+        case ir::Opcode::Fcmovu: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& dst = instruction.operands[0];
+            const auto& src = instruction.operands[1];
+            if (dst.kind != ir::OperandKind::FpuRegister || src.kind != ir::OperandKind::FpuRegister || dst.fpuIndex != 0 || src.fpuIndex > 7) {
+                error = "FCMOVU requires ST(0), ST(i) operands at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            out << "        if (state.flags.pf) state.fpu(0) = state.fpu(" << static_cast<unsigned>(src.fpuIndex) << "u);\\n";
+            return true;
+        }
+
+        case ir::Opcode::FpuCompareFlags: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& lhs = instruction.operands[0];
+            const auto& rhs = instruction.operands[1];
+            if (lhs.kind != ir::OperandKind::FpuRegister || rhs.kind != ir::OperandKind::FpuRegister || lhs.fpuIndex != 0 || rhs.fpuIndex > 7) {
+                error = "FCOMI/FUCOMI requires ST(0), ST(i) operands at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            out << "        const long double fpu_lhs_" << suffix << " = state.fpu(0);\\n"
+                << "        const long double fpu_rhs_" << suffix << " = state.fpu(" << static_cast<unsigned>(rhs.fpuIndex) << "u);\\n"
+                << "        state.flags.of = false; state.flags.sf = false;\\n"
+                << "        if (std::isnan(fpu_lhs_" << suffix << ") || std::isnan(fpu_rhs_" << suffix << ")) { state.flags.zf = true; state.flags.pf = true; state.flags.cf = true; }\\n"
+                << "        else { state.flags.zf = fpu_lhs_" << suffix << " == fpu_rhs_" << suffix << "; state.flags.pf = false; state.flags.cf = fpu_lhs_" << suffix << " < fpu_rhs_" << suffix << "; }\\n";
+            return true;
+        }
+
         case ir::Opcode::SetIfEqual: {
             if (!requireOperands(instruction, 1, error)) return false;
             const auto& dst = instruction.operands[0];
