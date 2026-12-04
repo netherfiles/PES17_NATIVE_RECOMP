@@ -35,6 +35,15 @@ Operand liftOperand(const x86::DecodedInstruction::Operand& source) {
         case SourceKind::Register:
             result.kind = OperandKind::Register;
             result.reg = mapRegister(source.reg);
+            switch (source.reg) {
+                case X86_REG_AH: case X86_REG_BH:
+                case X86_REG_CH: case X86_REG_DH:
+                    result.regBitOffset = 8;
+                    break;
+                default:
+                    result.regBitOffset = 0;
+                    break;
+            }
             break;
         case SourceKind::Immediate:
             result.kind = OperandKind::Immediate;
