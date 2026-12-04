@@ -167,6 +167,10 @@ std::set<std::uint64_t> reachableBlocks(
         }
         for (const auto successor : block->successors)
             if (!reachable.contains(successor)) pending.push_back(successor);
+        if (!block->instructions.empty() && block->instructions.back().opcode == ir::Opcode::BranchIndirect) {
+            for (const auto& candidate : function.blocks)
+                if (!reachable.contains(candidate.start)) pending.push_back(candidate.start);
+        }
     }
     return reachable;
 }
@@ -187,6 +191,7 @@ bool emitInstruction(
     std::ostringstream& out,
     const ir::Block& block,
     const ir::Instruction& instruction,
+    const ir::Function& function,
     std::size_t index,
     std::string& error) {
 
@@ -526,6 +531,56 @@ bool emitInstruction(
             return true;
         }
 
+        case ir::Opcode::BitScanReverse: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& dst = instruction.operands[0];
+            const auto& src = instruction.operands[1];
+            if (dst.kind != ir::OperandKind::Register || dst.width != 32 || src.width != 32) {
+                error = "BSR currently requires a 32-bit register destination and source at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            if (!emitRead(out, src, "bsr_src_" + suffix, error)) return false;
+            out << "        if (bsr_src_" << suffix << " == 0u) state.flags.zf = true;\\n"
+                << "        else { state.flags.zf = false; " << regExpr(dst.reg)
+                << " = 31u - static_cast<std::uint32_t>(__builtin_clz(bsr_src_" << suffix << ")); }\\n";
+            return true;
+        }
+
+        case ir::Opcode::ByteSwap: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            const auto& dst = instruction.operands[0];
+            if (dst.kind != ir::OperandKind::Register || dst.width != 32) {
+                error = "BSWAP currently requires a 32-bit register at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            out << "        " << regExpr(dst.reg) << " = __builtin_bswap32(" << regExpr(dst.reg) << ");\\n";
+            return true;
+        }
+
+        case ir::Opcode::BitTest: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& base = instruction.operands[0];
+            const auto& bit = instruction.operands[1];
+            if (base.width != 32 || (base.kind != ir::OperandKind::Register && base.kind != ir::OperandKind::Memory) ||
+                (bit.kind != ir::OperandKind::Register && bit.kind != ir::OperandKind::Immediate) ||
+                (bit.kind == ir::OperandKind::Register && bit.width != 32)) {
+                error = "BT currently requires r/m32 and r32/imm8 operands at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            if (!emitRead(out, bit, "bt_index_" + suffix, error)) return false;
+            if (base.kind == ir::OperandKind::Register) {
+                out << "        state.flags.cf = ((" << regExpr(base.reg) << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\\n";
+            } else {
+                out << "        const std::int64_t bt_signed_index_" << suffix << " = static_cast<std::int32_t>(bt_index_" << suffix << ");\\n"
+                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / 32 : -(((-bt_signed_index_" << suffix << ") + 31) / 32);\\n"
+                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * 4);\\n"
+                    << "        const auto bt_value_" << suffix << " = state.memory.read32(bt_address_" << suffix << ");\\n"
+                    << "        if (!bt_value_" << suffix << ") return false;\\n"
+                    << "        state.flags.cf = ((*bt_value_" << suffix << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\\n";
+            }
+            return true;
+        }
+
         case ir::Opcode::SubtractWithBorrow: {
             if (!requireOperands(instruction, 2, error)) return false;
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
@@ -563,9 +618,18 @@ bool emitInstruction(
             return true;
         }
 
-        case ir::Opcode::BranchIndirect:
-            error = "Indirect JMP requires runtime target dispatch at 0x" + hexAddress(instruction.sourceAddress);
-            return false;
+        case ir::Opcode::BranchIndirect: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            if (!emitRead(out, instruction.operands[0], "jmp_target_" + suffix, error)) return false;
+            out << "        switch (jmp_target_" << suffix << ") {\\n";
+            std::set<std::uint64_t> targets;
+            for (const auto& candidate : function.blocks) targets.insert(candidate.start);
+            for (const auto target : targets)
+                out << "            case " << immediateExpr(static_cast<std::int64_t>(target)) << ": goto " << blockLabel(target) << ";\\n";
+            out << "            default: return false;\\n"
+                << "        }\\n";
+            return true;
+        }
 
         case ir::Opcode::Branch:
             if (!instruction.hasTarget) {
@@ -669,7 +733,7 @@ GeneratedCode CppGenerator::generate(
         if (!reachable.contains(block.start)) continue;
         out << blockLabel(block.start) << ": {\n";
         for (std::size_t i = 0; i < block.instructions.size(); ++i) {
-            if (!emitInstruction(out, block, block.instructions[i], i, result.error))
+            if (!emitInstruction(out, block, block.instructions[i], function, i, result.error))
                 return result;
         }
         const auto& last = block.instructions.back();
