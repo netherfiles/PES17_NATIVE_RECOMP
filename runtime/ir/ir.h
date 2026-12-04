@@ -15,7 +15,7 @@ enum class Opcode {
     Push, Pop, Load, Store, Move, Address, Add, Subtract, Compare,
     CallDirect, CallIndirect, Branch, BranchIfEqual, BranchIfNotEqual, Return,
     Increment, Xor, ShiftLeft, Test, MoveZeroExtend, BranchIfAbove,
-    SetIfEqual, SubtractWithBorrow, Exchange, PushFlags, Fcmovu,
+    SetIfEqual, SubtractWithBorrow, AddWithCarry, BitScanForward, Exchange, PushFlags, Fcmovu, BranchIndirect,
     BranchIfAboveEqual, BranchIfBelow, BranchIfBelowEqual, BranchIfGreater, BranchIfGreaterEqual,
     BranchIfLess, BranchIfLessEqual, BranchIfOverflow, BranchIfNotOverflow, BranchIfSign,
     
