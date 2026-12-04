@@ -207,7 +207,7 @@ bool emitInstruction(
                 error = "FCMOVU requires ST(0), ST(i) operands at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            out << "        if (state.flags.pf) state.fpu(0) = state.fpu(" << static_cast<unsigned>(src.fpuIndex) << "u);\\n";
+            out << "        if (state.flags.pf) state.fpu(0) = state.fpu(" << static_cast<unsigned>(src.fpuIndex) << "u);\n";
             return true;
         }
 
@@ -220,12 +220,12 @@ bool emitInstruction(
                 error = "FCOMI/FUCOMI requires ST(0), ST(i) operands at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            out << "        const long double fpu_lhs_" << suffix << " = state.fpu(0);\\n"
-                << "        const long double fpu_rhs_" << suffix << " = state.fpu(" << static_cast<unsigned>(rhs.fpuIndex) << "u);\\n"
-                << "        state.flags.of = false; state.flags.sf = false;\\n"
-                << "        if (std::isnan(fpu_lhs_" << suffix << ") || std::isnan(fpu_rhs_" << suffix << ")) { state.flags.zf = true; state.flags.pf = true; state.flags.cf = true; }\\n"
-                << "        else { state.flags.zf = fpu_lhs_" << suffix << " == fpu_rhs_" << suffix << "; state.flags.pf = false; state.flags.cf = fpu_lhs_" << suffix << " < fpu_rhs_" << suffix << "; }\\n";
-            if (instruction.opcode == ir::Opcode::FpuCompareFlagsPop) out << "        state.popFpu();\\n";
+            out << "        const long double fpu_lhs_" << suffix << " = state.fpu(0);\n"
+                << "        const long double fpu_rhs_" << suffix << " = state.fpu(" << static_cast<unsigned>(rhs.fpuIndex) << "u);\n"
+                << "        state.flags.of = false; state.flags.sf = false;\n"
+                << "        if (std::isnan(fpu_lhs_" << suffix << ") || std::isnan(fpu_rhs_" << suffix << ")) { state.flags.zf = true; state.flags.pf = true; state.flags.cf = true; }\n"
+                << "        else { state.flags.zf = fpu_lhs_" << suffix << " == fpu_rhs_" << suffix << "; state.flags.pf = false; state.flags.cf = fpu_lhs_" << suffix << " < fpu_rhs_" << suffix << "; }\n";
+            if (instruction.opcode == ir::Opcode::FpuCompareFlagsPop) out << "        state.popFpu();\n";
             return true;
         }
 
