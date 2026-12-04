@@ -1,5 +1,7 @@
 name: Build Native Recompiler APK
 on:
+  push:
+    branches: [native-android-recompiler]
   workflow_dispatch:
 permissions:
   contents: read
