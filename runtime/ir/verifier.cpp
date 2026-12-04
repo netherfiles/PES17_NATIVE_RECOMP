@@ -51,7 +51,7 @@ VerificationResult Verifier::verify(
                     "Conditional branch must have 2 successors");
             }
 
-            if (last.opcode == Opcode::Branch &&
+            if (last.opcode == Opcode::Branch && last.hasTarget &&
                 block.successors.size() != 1) {
 
                 result.valid = false;
