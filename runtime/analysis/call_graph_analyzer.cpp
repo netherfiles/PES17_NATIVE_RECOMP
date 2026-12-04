@@ -37,7 +37,8 @@ bool CallGraphAnalyzer::isMapped(
     const auto rva =
         static_cast<std::uint32_t>(rva64);
 
-    return image_.sectionForRva(rva) != nullptr &&
+    const auto* section = image_.sectionForRva(rva);
+    return section != nullptr && section->executable() &&
            image_.rvaToFileOffset(rva).has_value();
 }
 
