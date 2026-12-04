@@ -15,6 +15,7 @@ struct Flags {
     bool cf = false;
     bool sf = false;
     bool of = false;
+    bool pf = false;
 };
 
 class GuestMemory {
@@ -49,6 +50,8 @@ public:
 
     std::uint32_t& reg(ir::Register reg);
     std::uint32_t reg(ir::Register reg) const;
+    long double& fpu(std::size_t logicalIndex);
+    long double fpu(std::size_t logicalIndex) const;
 
     Flags flags;
     GuestMemory memory;
@@ -56,6 +59,8 @@ public:
 private:
     static std::size_t registerIndex(ir::Register reg);
     std::array<std::uint32_t, 9> registers_{};
+    std::array<long double, 8> fpuRegisters_{};
+    std::uint8_t fpuTop_ = 0;
 };
 
 } // namespace pes17::execution
