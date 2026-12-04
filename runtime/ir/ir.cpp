@@ -28,6 +28,9 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::SetIfEqual: return "SetIfEqual";
         case Opcode::AddWithCarry: return "AddWithCarry";
         case Opcode::BitScanForward: return "BitScanForward";
+        case Opcode::BitScanReverse: return "BitScanReverse";
+        case Opcode::ByteSwap: return "ByteSwap";
+        case Opcode::BitTest: return "BitTest";
         case Opcode::BranchIndirect: return "BranchIndirect";
         case Opcode::SubtractWithBorrow: return "SubtractWithBorrow";
         case Opcode::Exchange: return "Exchange";
