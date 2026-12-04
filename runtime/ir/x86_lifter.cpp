@@ -104,7 +104,7 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_SUB: result.opcode = Opcode::Subtract; setMathFlags(); break;
         case X86_INS_CMP: result.opcode = Opcode::Compare; setMathFlags(); break;
         case X86_INS_CALL: result.opcode = source.hasTarget ? Opcode::CallDirect : Opcode::CallIndirect; break;
-        case X86_INS_JMP: result.opcode = Opcode::Branch; break;
+        case X86_INS_JMP: result.opcode = source.hasTarget ? Opcode::Branch : Opcode::BranchIndirect; break;
         case X86_INS_JE: result.opcode = Opcode::BranchIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_JNE: result.opcode = Opcode::BranchIfNotEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_RET:
@@ -128,6 +128,8 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_JS: result.opcode = Opcode::BranchIfSign; result.flagsRead = static_cast<std::uint8_t>(Flag::SF); break;
         case X86_INS_SETE: result.opcode = Opcode::SetIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_SBB: result.opcode = Opcode::SubtractWithBorrow; setMathFlags(); break;
+        case X86_INS_ADC: result.opcode = Opcode::AddWithCarry; setMathFlags(); break;
+        case X86_INS_BSF: result.opcode = Opcode::BitScanForward; result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
         case X86_INS_PUSHFD: result.opcode = Opcode::PushFlags; break;
         case X86_INS_FCMOVU: result.opcode = Opcode::Fcmovu; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
