@@ -73,13 +73,6 @@ bool validOperand(const ir::Operand& operand, std::string& error) {
         error = "Unsupported register operand";
         return false;
     }
-    if (operand.kind == ir::OperandKind::Memory &&
-        operand.memory.base == ir::Register::None &&
-        operand.memory.index == ir::Register::None &&
-        operand.memory.displacement == 0) {
-        error = "Invalid empty memory operand";
-        return false;
-    }
     return true;
 }
 
@@ -107,6 +100,9 @@ bool emitRead(
                 << "        const std::uint32_t " << variable << " = *"
                 << variable << "_read;\n";
             return true;
+        case ir::OperandKind::FpuRegister:
+            error = "x87 register cannot be read as a general-purpose operand";
+            return false;
         case ir::OperandKind::None:
             error = "Missing operand";
             return false;
@@ -133,6 +129,9 @@ bool emitWrite(
             return true;
         case ir::OperandKind::Immediate:
             error = "Cannot write to an immediate operand";
+            return false;
+        case ir::OperandKind::FpuRegister:
+            error = "x87 register cannot be written as a general-purpose operand";
             return false;
         case ir::OperandKind::None:
             error = "Missing destination operand";
@@ -199,6 +198,54 @@ bool emitInstruction(
     out << "\n";
 
     switch (instruction.opcode) {
+        case ir::Opcode::PushFpu: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            const auto& src = instruction.operands[0];
+            if (src.kind == ir::OperandKind::FpuRegister && instruction.originalMnemonic == "fld") {
+                out << "        state.pushFpu(state.fpu(" << static_cast<unsigned>(src.fpuIndex) << "u));\n";
+                return true;
+            }
+            if (src.kind == ir::OperandKind::Memory && instruction.originalMnemonic == "fild" && (src.width == 16 || src.width == 32)) {
+                if (src.width == 16) out << "        const auto fpu_int_" << suffix << " = state.memory.read16(" << addressExpr(src.memory) << ");\n";
+                else out << "        const auto fpu_int_" << suffix << " = state.memory.read32(" << addressExpr(src.memory) << ");\n";
+                out << "        if (!fpu_int_" << suffix << ") return false;\n"
+                    << "        state.pushFpu(static_cast<long double>(static_cast<std::int" << static_cast<unsigned>(src.width) << "_t>(*fpu_int_" << suffix << ")));\n";
+                return true;
+            }
+            if (src.kind == ir::OperandKind::Memory && (src.width == 32 || src.width == 64)) {
+                if (src.width == 32) out << "        const auto fpu_load_" << suffix << " = state.memory.read32(" << addressExpr(src.memory) << ");\n"
+                    << "        if (!fpu_load_" << suffix << ") return false;\n"
+                    << "        state.pushFpu(static_cast<long double>(std::bit_cast<float>(*fpu_load_" << suffix << ")));\n";
+                else out << "        const auto fpu_load_" << suffix << " = state.memory.read64(" << addressExpr(src.memory) << ");\n"
+                    << "        if (!fpu_load_" << suffix << ") return false;\n"
+                    << "        state.pushFpu(static_cast<long double>(std::bit_cast<double>(*fpu_load_" << suffix << ")));\n";
+                return true;
+            }
+            error = "Unsupported FLD/FILD operand form at 0x" + hexAddress(instruction.sourceAddress);
+            return false;
+        }
+
+        case ir::Opcode::PopFpu: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            const auto& dst = instruction.operands[0];
+            const bool shouldPop = instruction.originalMnemonic == "fstp";
+            if (dst.kind == ir::OperandKind::FpuRegister) {
+                out << "        state.fpu(" << static_cast<unsigned>(dst.fpuIndex) << "u) = state.fpu(0);\n";
+                if (shouldPop) out << "        state.popFpu();\n";
+                return true;
+            }
+            if (dst.kind == ir::OperandKind::Memory && (dst.width == 32 || dst.width == 64)) {
+                if (dst.width == 32) out << "        const std::uint32_t fpu_store_" << suffix << " = std::bit_cast<std::uint32_t>(static_cast<float>(state.fpu(0)));\n"
+                    << "        if (!state.memory.write32(" << addressExpr(dst.memory) << ", fpu_store_" << suffix << ")) return false;\n";
+                else out << "        const std::uint64_t fpu_store_" << suffix << " = std::bit_cast<std::uint64_t>(static_cast<double>(state.fpu(0)));\n"
+                    << "        if (!state.memory.write64(" << addressExpr(dst.memory) << ", fpu_store_" << suffix << ")) return false;\n";
+                if (shouldPop) out << "        state.popFpu();\n";
+                return true;
+            }
+            error = "Unsupported FST/FSTP destination form at 0x" + hexAddress(instruction.sourceAddress);
+            return false;
+        }
+
         case ir::Opcode::Fcmovu: {
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& dst = instruction.operands[0];
@@ -453,6 +500,31 @@ bool emitInstruction(
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
+        case ir::Opcode::AddWithCarry: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            if (instruction.operands[0].width != 32 || instruction.operands[1].width != 32) { error = "ADC currently requires 32-bit operands at 0x" + hexAddress(instruction.sourceAddress); return false; }
+            if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
+            if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
+            out << "        const std::uint64_t wide_" << suffix << " = static_cast<std::uint64_t>(lhs_" << suffix << ") + rhs_" << suffix << " + (state.flags.cf ? 1u : 0u);\n"
+                << "        const std::uint32_t value_" << suffix << " = static_cast<std::uint32_t>(wide_" << suffix << ");\n"
+                << "        const std::int64_t signed_wide_" << suffix << " = static_cast<std::int64_t>(static_cast<std::int32_t>(lhs_" << suffix << ")) + static_cast<std::int64_t>(static_cast<std::int32_t>(rhs_" << suffix << ")) + (state.flags.cf ? 1 : 0);\n"
+                << "        state.flags.cf = (wide_" << suffix << " >> 32u) != 0;\n"
+                << "        state.flags.of = signed_wide_" << suffix << " > INT32_MAX || signed_wide_" << suffix << " < INT32_MIN;\n"
+                << "        state.flags.zf = value_" << suffix << " == 0; state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
+            return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
+        }
+
+        case ir::Opcode::BitScanForward: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& dst = instruction.operands[0];
+            if (dst.kind != ir::OperandKind::Register || dst.width != 32 || instruction.operands[1].width != 32) { error = "BSF currently requires 32-bit register destination and source at 0x" + hexAddress(instruction.sourceAddress); return false; }
+            if (!emitRead(out, instruction.operands[1], "bsf_src_" + suffix, error)) return false;
+            out << "        if (bsf_src_" << suffix << " == 0u) state.flags.zf = true;\n"
+                << "        else { state.flags.zf = false; " << regExpr(dst.reg) << " = static_cast<std::uint32_t>(__builtin_ctz(bsf_src_" << suffix << ")); }\n";
+            return true;
+        }
+
         case ir::Opcode::SubtractWithBorrow: {
             if (!requireOperands(instruction, 2, error)) return false;
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
@@ -489,6 +561,10 @@ bool emitInstruction(
                 << "        if (!state.memory.write32(state.reg(pes17::ir::Register::ESP), eflags_" << suffix << ")) return false;\n";
             return true;
         }
+
+        case ir::Opcode::BranchIndirect:
+            error = "Indirect JMP requires runtime target dispatch at 0x" + hexAddress(instruction.sourceAddress);
+            return false;
 
         case ir::Opcode::Branch:
             if (!instruction.hasTarget) {
@@ -581,6 +657,7 @@ GeneratedCode CppGenerator::generate(
     std::ostringstream out;
     out << "#include <cstdint>\n"
         << "#include <cmath>\n"
+        << "#include <bit>\n"
         << "#include \"runtime/execution/machine_state.h\"\n"
         << "#include \"runtime/win32/win32_bridge.h\"\n\n"
         << "bool " << functionName
@@ -596,6 +673,7 @@ GeneratedCode CppGenerator::generate(
         }
         const auto& last = block.instructions.back();
         const bool terminates = last.opcode == ir::Opcode::Branch ||
+            last.opcode == ir::Opcode::BranchIndirect ||
             last.opcode == ir::Opcode::BranchIfEqual ||
             last.opcode == ir::Opcode::BranchIfNotEqual ||
             last.opcode == ir::Opcode::BranchIfAbove ||
