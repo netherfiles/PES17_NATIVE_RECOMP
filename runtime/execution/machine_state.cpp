@@ -140,4 +140,14 @@ std::uint32_t MachineState::reg(
     return registers_[registerIndex(reg)];
 }
 
+long double& MachineState::fpu(std::size_t logicalIndex) {
+    if (logicalIndex >= fpuRegisters_.size()) throw std::out_of_range("Invalid x87 stack index");
+    return fpuRegisters_[(static_cast<std::size_t>(fpuTop_) + logicalIndex) & 7u];
+}
+
+long double MachineState::fpu(std::size_t logicalIndex) const {
+    if (logicalIndex >= fpuRegisters_.size()) throw std::out_of_range("Invalid x87 stack index");
+    return fpuRegisters_[(static_cast<std::size_t>(fpuTop_) + logicalIndex) & 7u];
+}
+
 }
