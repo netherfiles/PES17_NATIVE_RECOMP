@@ -540,9 +540,9 @@ bool emitInstruction(
                 return false;
             }
             if (!emitRead(out, src, "bsr_src_" + suffix, error)) return false;
-            out << "        if (bsr_src_" << suffix << " == 0u) state.flags.zf = true;\\n"
+            out << "        if (bsr_src_" << suffix << " == 0u) state.flags.zf = true;\n"
                 << "        else { state.flags.zf = false; " << regExpr(dst.reg)
-                << " = 31u - static_cast<std::uint32_t>(__builtin_clz(bsr_src_" << suffix << ")); }\\n";
+                << " = 31u - static_cast<std::uint32_t>(__builtin_clz(bsr_src_" << suffix << ")); }\n";
             return true;
         }
 
@@ -553,7 +553,7 @@ bool emitInstruction(
                 error = "BSWAP currently requires a 32-bit register at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            out << "        " << regExpr(dst.reg) << " = __builtin_bswap32(" << regExpr(dst.reg) << ");\\n";
+            out << "        " << regExpr(dst.reg) << " = __builtin_bswap32(" << regExpr(dst.reg) << ");\n";
             return true;
         }
 
@@ -567,16 +567,18 @@ bool emitInstruction(
                 error = "BT currently requires r/m32 and r32/imm8 operands at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            if (!emitRead(out, bit, "bt_index_" + suffix, error)) return false;
+            if (bit.kind == ir::OperandKind::Immediate) {
+                out << "        const std::int32_t bt_index_" << suffix << " = static_cast<std::int8_t>(" << immediateExpr(bit.immediate) << ");\n";
+            } else if (!emitRead(out, bit, "bt_index_" + suffix, error)) return false;
             if (base.kind == ir::OperandKind::Register) {
-                out << "        state.flags.cf = ((" << regExpr(base.reg) << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\\n";
+                out << "        state.flags.cf = ((" << regExpr(base.reg) << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\n";
             } else {
-                out << "        const std::int64_t bt_signed_index_" << suffix << " = static_cast<std::int32_t>(bt_index_" << suffix << ");\\n"
-                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / 32 : -(((-bt_signed_index_" << suffix << ") + 31) / 32);\\n"
-                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * 4);\\n"
-                    << "        const auto bt_value_" << suffix << " = state.memory.read32(bt_address_" << suffix << ");\\n"
-                    << "        if (!bt_value_" << suffix << ") return false;\\n"
-                    << "        state.flags.cf = ((*bt_value_" << suffix << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\\n";
+                out << "        const std::int64_t bt_signed_index_" << suffix << " = static_cast<std::int32_t>(bt_index_" << suffix << ");\n"
+                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / 32 : -(((-bt_signed_index_" << suffix << ") + 31) / 32);\n"
+                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * 4);\n"
+                    << "        const auto bt_value_" << suffix << " = state.memory.read32(bt_address_" << suffix << ");\n"
+                    << "        if (!bt_value_" << suffix << ") return false;\n"
+                    << "        state.flags.cf = ((*bt_value_" << suffix << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\n";
             }
             return true;
         }
