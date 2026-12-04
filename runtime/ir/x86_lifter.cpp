@@ -116,6 +116,11 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_JBE: result.opcode = Opcode::BranchIfBelowEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_JG: result.opcode = Opcode::BranchIfGreater; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF); break;
         case X86_INS_JGE: result.opcode = Opcode::BranchIfGreaterEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF); break;
+        case X86_INS_JL: result.opcode = Opcode::BranchIfLess; result.flagsRead = static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF); break;
+        case X86_INS_JLE: result.opcode = Opcode::BranchIfLessEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF); break;
+        case X86_INS_JO: result.opcode = Opcode::BranchIfOverflow; result.flagsRead = static_cast<std::uint8_t>(Flag::OF); break;
+        case X86_INS_JNO: result.opcode = Opcode::BranchIfNotOverflow; result.flagsRead = static_cast<std::uint8_t>(Flag::OF); break;
+        case X86_INS_JS: result.opcode = Opcode::BranchIfSign; result.flagsRead = static_cast<std::uint8_t>(Flag::SF); break;
         case X86_INS_SETE: result.opcode = Opcode::SetIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_SBB: result.opcode = Opcode::SubtractWithBorrow; setMathFlags(); break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
