@@ -17,6 +17,7 @@ enum class Opcode {
     Increment, Xor, ShiftLeft, Test, MoveZeroExtend, BranchIfAbove,
     SetIfEqual, SubtractWithBorrow, Exchange, PushFlags, Fcmovu,
     BranchIfAboveEqual, BranchIfBelow, BranchIfBelowEqual, BranchIfGreater, BranchIfGreaterEqual,
+    BranchIfLess, BranchIfLessEqual, BranchIfOverflow, BranchIfNotOverflow, BranchIfSign,
     
     // OPCODES NOVOS (AQUI ESTAVA O ERRO)
     And, Or, ShiftRight, 
