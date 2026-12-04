@@ -19,9 +19,18 @@ set(PES17_RUNTIME_SOURCES
  runtime/analysis/function_normalizer.cpp runtime/analysis/call_graph_analyzer.cpp
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
  runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp)
+if(NOT DEFINED PES17_BUILD_COMMIT)
+ set(PES17_BUILD_COMMIT "local")
+endif()
+if(NOT DEFINED PES17_BUILD_RUN_ID)
+ set(PES17_BUILD_RUN_ID "local")
+endif()
 if(ANDROID)
  add_library(pes17 SHARED jni_bridge.cpp runtime/android/native_analyzer.cpp ${PES17_RUNTIME_SOURCES})
  target_include_directories(pes17 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime)
+ target_compile_definitions(pes17 PRIVATE
+  PES17_BUILD_COMMIT="${PES17_BUILD_COMMIT}"
+  PES17_BUILD_RUN_ID="${PES17_BUILD_RUN_ID}")
  target_compile_options(pes17 PRIVATE -Wall -Wextra -Wpedantic)
  target_link_options(pes17 PRIVATE "-Wl,-z,max-page-size=16384")
  target_link_libraries(pes17 PRIVATE capstone log)
