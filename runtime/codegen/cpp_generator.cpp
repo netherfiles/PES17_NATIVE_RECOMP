@@ -198,6 +198,35 @@ bool emitInstruction(
     out << "\n";
 
     switch (instruction.opcode) {
+        case ir::Opcode::SetIfEqual: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            const auto& dst = instruction.operands[0];
+            if (dst.width != 8) {
+                error = "SETE destination must be 8-bit at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            const std::string value = "sete_" + suffix;
+            out << "        const std::uint8_t " << value << " = state.flags.zf ? 1u : 0u;\\n";
+            if (dst.kind == ir::OperandKind::Register) {
+                if (dst.reg == ir::Register::None || dst.regBitOffset > 8) {
+                    error = "Unsupported SETE destination register at 0x" + hexAddress(instruction.sourceAddress);
+                    return false;
+                }
+                const std::uint32_t mask = 0xffu << dst.regBitOffset;
+                out << "        " << regExpr(dst.reg) << " = (" << regExpr(dst.reg)
+                    << " & ~" << immediateExpr(mask) << ") | (static_cast<std::uint32_t>("
+                    << value << ") << " << static_cast<unsigned>(dst.regBitOffset) << "u);\\n";
+                return true;
+            }
+            if (dst.kind == ir::OperandKind::Memory) {
+                out << "        if (!state.memory.write8(" << addressExpr(dst.memory)
+                    << ", " << value << ")) return false;\\n";
+                return true;
+            }
+            error = "Invalid SETE destination at 0x" + hexAddress(instruction.sourceAddress);
+            return false;
+        }
+
         case ir::Opcode::MoveZeroExtend: {
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& dst = instruction.operands[0];
