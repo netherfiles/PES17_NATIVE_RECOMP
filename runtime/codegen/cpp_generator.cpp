@@ -211,7 +211,8 @@ bool emitInstruction(
             return true;
         }
 
-        case ir::Opcode::FpuCompareFlags: {
+        case ir::Opcode::FpuCompareFlags:
+        case ir::Opcode::FpuCompareFlagsPop: {
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& lhs = instruction.operands[0];
             const auto& rhs = instruction.operands[1];
@@ -224,6 +225,7 @@ bool emitInstruction(
                 << "        state.flags.of = false; state.flags.sf = false;\\n"
                 << "        if (std::isnan(fpu_lhs_" << suffix << ") || std::isnan(fpu_rhs_" << suffix << ")) { state.flags.zf = true; state.flags.pf = true; state.flags.cf = true; }\\n"
                 << "        else { state.flags.zf = fpu_lhs_" << suffix << " == fpu_rhs_" << suffix << "; state.flags.pf = false; state.flags.cf = fpu_lhs_" << suffix << " < fpu_rhs_" << suffix << "; }\\n";
+            if (instruction.opcode == ir::Opcode::FpuCompareFlagsPop) out << "        state.popFpu();\\n";
             return true;
         }
 
@@ -485,7 +487,7 @@ bool emitInstruction(
 
         case ir::Opcode::PushFlags: {
             out << "        state.reg(pes17::ir::Register::ESP) -= 4u;\n"
-                << "        const std::uint32_t eflags_" << suffix << " = (state.flags.cf ? 1u : 0u) | (state.flags.zf ? 64u : 0u) | (state.flags.sf ? 128u : 0u) | (state.flags.of ? 2048u : 0u) | 2u;\n"
+                << "        const std::uint32_t eflags_" << suffix << " = (state.flags.cf ? 1u : 0u) | (state.flags.pf ? 4u : 0u) | (state.flags.zf ? 64u : 0u) | (state.flags.sf ? 128u : 0u) | (state.flags.of ? 2048u : 0u) | 2u;\n"
                 << "        if (!state.memory.write32(state.reg(pes17::ir::Register::ESP), eflags_" << suffix << ")) return false;\n";
             return true;
         }
@@ -580,6 +582,7 @@ GeneratedCode CppGenerator::generate(
 
     std::ostringstream out;
     out << "#include <cstdint>\n"
+        << "#include <cmath>\n"
         << "#include \"runtime/execution/machine_state.h\"\n"
         << "#include \"runtime/win32/win32_bridge.h\"\n\n"
         << "bool " << functionName
