@@ -205,9 +205,10 @@ bool emitInstruction(
                 out << "        state.pushFpu(state.fpu(" << static_cast<unsigned>(src.fpuIndex) << "u));\n";
                 return true;
             }
-            if (src.kind == ir::OperandKind::Memory && instruction.originalMnemonic == "fild" && (src.width == 16 || src.width == 32)) {
+            if (src.kind == ir::OperandKind::Memory && instruction.originalMnemonic == "fild" && (src.width == 16 || src.width == 32 || src.width == 64)) {
                 if (src.width == 16) out << "        const auto fpu_int_" << suffix << " = state.memory.read16(" << addressExpr(src.memory) << ");\n";
-                else out << "        const auto fpu_int_" << suffix << " = state.memory.read32(" << addressExpr(src.memory) << ");\n";
+                else if (src.width == 32) out << "        const auto fpu_int_" << suffix << " = state.memory.read32(" << addressExpr(src.memory) << ");\n";
+                else out << "        const auto fpu_int_" << suffix << " = state.memory.read64(" << addressExpr(src.memory) << ");\n";
                 out << "        if (!fpu_int_" << suffix << ") return false;\n"
                     << "        state.pushFpu(static_cast<long double>(static_cast<std::int" << static_cast<unsigned>(src.width) << "_t>(*fpu_int_" << suffix << ")));\n";
                 return true;
