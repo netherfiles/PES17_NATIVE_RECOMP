@@ -102,6 +102,11 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_JMP: result.opcode = Opcode::Branch; break;
         case X86_INS_JE: result.opcode = Opcode::BranchIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_JNE: result.opcode = Opcode::BranchIfNotEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_JC: result.opcode = Opcode::BranchIfBelow; result.flagsRead = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_JNC: result.opcode = Opcode::BranchIfAboveEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_JZ: result.opcode = Opcode::BranchIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_JNZ: result.opcode = Opcode::BranchIfNotEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_JNA: result.opcode = Opcode::BranchIfBelowEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_RET:
         case X86_INS_RETF: result.opcode = Opcode::Return; break;
         
