@@ -71,6 +71,20 @@ GuestMemory::read32(
     return value;
 }
 
+bool GuestMemory::write8(std::uint32_t address, std::uint8_t value) {
+    const auto offset = offsetFor(address, sizeof(value));
+    if (!offset) return false;
+    data_[*offset] = value;
+    return true;
+}
+
+bool GuestMemory::write16(std::uint32_t address, std::uint16_t value) {
+    const auto offset = offsetFor(address, sizeof(value));
+    if (!offset) return false;
+    std::memcpy(data_.data() + *offset, &value, sizeof(value));
+    return true;
+}
+
 bool GuestMemory::write32(
     std::uint32_t address,
     std::uint32_t value) {
