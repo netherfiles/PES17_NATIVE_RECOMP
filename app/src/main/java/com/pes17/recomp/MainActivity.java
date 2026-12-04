@@ -1,41 +1,80 @@
 package com.pes17.recomp;
-
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 
 public class MainActivity extends Activity {
-    // A ponte para o C++
+    private static final int PICK_EXE = 1701;
+    private TextView output;
+    private Button analyzeButton;
+    private Uri selectedExe;
     public native String getNativeMessage();
+    public native String analyzeExecutable(String executablePath, String outputDirectory);
+    static { System.loadLibrary("pes17"); }
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        
-        // Cria a tela para mostrar o status
-        TextView textView = new TextView(this);
-        textView.setTextSize(18);
-        textView.setPadding(40, 40, 40, 40);
-        textView.setText("Iniciando o app...\n");
-        setContentView(textView);
-
-        // Tenta carregar a biblioteca C++
-        try {
-            System.loadLibrary("pes17");
-            textView.append("✅ libpes17.so carregada!\n");
-        } catch (Throwable t) {
-            textView.append("❌ Erro ao carregar libpes17.so:\n" + t.getMessage());
-            return;
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(32, 36, 32, 24);
+        root.setBackgroundColor(0xFF101820);
+        TextView title = new TextView(this);
+        title.setText("PES 2017\nNATIVE RECOMPILER");
+        title.setTextColor(0xFFFFFFFF); title.setTextSize(24); title.setGravity(Gravity.CENTER);
+        root.addView(title);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Recompilador estático próprio • x86-32 → IR → C++");
+        subtitle.setTextColor(0xFFB7C7D6); subtitle.setTextSize(13); subtitle.setPadding(0, 12, 0, 24);
+        root.addView(subtitle);
+        Button choose = new Button(this); choose.setText("Selecionar PES2017.exe"); root.addView(choose);
+        choose.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*"); startActivityForResult(i, PICK_EXE);
+        });
+        analyzeButton = new Button(this); analyzeButton.setText("Analisar e recompilar funções");
+        analyzeButton.setEnabled(false); root.addView(analyzeButton);
+        analyzeButton.setOnClickListener(v -> runAnalysis());
+        output = new TextView(this); output.setTextColor(0xFFE5EDF5); output.setTextSize(13);
+        output.setTextIsSelectable(true); output.setPadding(0, 24, 0, 24);
+        output.setText("Runtime: " + getNativeMessage() + "\nSelecione o executável original do PES 2017.");
+        ScrollView scroll = new ScrollView(this); scroll.addView(output);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(root);
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_EXE && resultCode == RESULT_OK && data != null) {
+            selectedExe = data.getData(); analyzeButton.setEnabled(selectedExe != null);
+            output.setText("Executável selecionado:\n" + selectedExe + "\nToque em Analisar.");
         }
-
-        // Tenta chamar a função do C++
-        try {
-            String msg = getNativeMessage();
-            textView.append("✅ Ponte JNI funcionou:\n" + msg);
-        } catch (Throwable t) {
-            textView.append("❌ Erro na Ponte JNI:\n" + t.getMessage());
-            Log.e("PES17", "Erro JNI", t);
-        }
+    }
+    private void runAnalysis() {
+        analyzeButton.setEnabled(false); output.setText("Copiando executável para armazenamento privado...");
+        new Thread(() -> {
+            try {
+                File input = new File(getCacheDir(), "PES2017.exe");
+                try (InputStream in = getContentResolver().openInputStream(selectedExe);
+                     FileOutputStream out = new FileOutputStream(input)) {
+                    if (in == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
+                    byte[] buffer = new byte[1024 * 1024]; int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+                File destination = new File(getFilesDir(), "native-recomp");
+                String result = analyzeExecutable(input.getAbsolutePath(), destination.getAbsolutePath());
+                runOnUiThread(() -> output.setText(result));
+            } catch (Throwable e) {
+                Log.e("PES17", "Falha na análise", e);
+                runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
+            } finally { runOnUiThread(() -> analyzeButton.setEnabled(selectedExe != null)); }
+        }).start();
     }
 }
