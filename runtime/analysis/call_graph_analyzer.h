@@ -17,8 +17,8 @@ public:
 
     CallGraph analyze(
         std::uint64_t root,
-        std::size_t maxDepth = 1,
-        std::size_t maxFunctions = 32) const;
+        std::size_t maxDepth = 3,
+        std::size_t maxFunctions = 256) const;
 
 private:
     bool isMapped(std::uint64_t address) const;
