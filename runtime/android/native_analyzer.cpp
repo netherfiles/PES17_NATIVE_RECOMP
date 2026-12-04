@@ -30,7 +30,7 @@ std::string analyzeExecutable(const std::string& executablePath, const std::stri
         report << "ERRO: não foi possível reconstruir a função EntryPoint.\n"; return report.str();
     }
     analysis::CallGraphAnalyzer graphBuilder(image, functionAnalyzer);
-    const auto graph = graphBuilder.analyze(entry, 1, 64);
+    const auto graph = graphBuilder.analyze(entry, 3, 256);
     codegen::BatchRecompiler recompiler;
     const std::filesystem::path output(outputDirectory);
     std::error_code fsError;
