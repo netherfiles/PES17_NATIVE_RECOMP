@@ -150,8 +150,4 @@ long double MachineState::fpu(std::size_t logicalIndex) const {
     return fpuRegisters_[(static_cast<std::size_t>(fpuTop_) + logicalIndex) & 7u];
 }
 
-void MachineState::popFpu() {
-    fpuTop_ = static_cast<std::uint8_t>((fpuTop_ + 1u) & 7u);
-}
-
 }
