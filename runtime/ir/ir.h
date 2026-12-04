@@ -21,7 +21,7 @@ enum class Opcode {
     
     // OPCODES NOVOS (AQUI ESTAVA O ERRO)
     And, Or, ShiftRight, 
-    PushFpu, PopFpu, AddFpu, MulFpu, DivFpu, FpuCompareFlags,
+    PushFpu, PopFpu, AddFpu, MulFpu, DivFpu, FpuCompareFlags, FpuCompareFlagsPop,
     MoveAligned,
     
     Unsupported
