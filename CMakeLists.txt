@@ -11,7 +11,7 @@ set(CAPSTONE_BUILD_CSTEST OFF CACHE BOOL "" FORCE)
 set(CAPSTONE_INSTALL OFF CACHE BOOL "" FORCE)
 set(CAPSTONE_ARCHITECTURE_DEFAULT OFF CACHE BOOL "" FORCE)
 set(CAPSTONE_X86_SUPPORT ON CACHE BOOL "" FORCE)
-FetchContent_Declare(capstone URL https://github.com/capstone-engine/capstone/archive/refs/tags/5.0.3.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_Declare(capstone URL https://github.com/capstone-engine/capstone/archive/refs/tags/5.0.3.tar.gz)
 FetchContent_MakeAvailable(capstone)
 set(PES17_RUNTIME_SOURCES
  runtime/pe/pe_image.cpp runtime/x86/decoder.cpp
