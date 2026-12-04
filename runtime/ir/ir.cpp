@@ -30,6 +30,11 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::Exchange: return "Exchange";
         case Opcode::PushFlags: return "PushFlags";
         case Opcode::Fcmovu: return "Fcmovu";
+        case Opcode::BranchIfAboveEqual: return "BranchIfAboveEqual";
+        case Opcode::BranchIfBelow: return "BranchIfBelow";
+        case Opcode::BranchIfBelowEqual: return "BranchIfBelowEqual";
+        case Opcode::BranchIfGreater: return "BranchIfGreater";
+        case Opcode::BranchIfGreaterEqual: return "BranchIfGreaterEqual";
         
         // AS NOVAS
         case Opcode::And: return "And";
