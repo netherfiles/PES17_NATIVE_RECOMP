@@ -38,6 +38,10 @@ std::string operandToString(const Operand& operand) {
                     operand.immediate);
             break;
 
+        case OperandKind::FpuRegister:
+            out << "st(" << static_cast<unsigned>(operand.fpuIndex) << ')';
+            break;
+
         case OperandKind::Memory:
             out << '[';
 
