@@ -35,6 +35,11 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::BranchIfBelowEqual: return "BranchIfBelowEqual";
         case Opcode::BranchIfGreater: return "BranchIfGreater";
         case Opcode::BranchIfGreaterEqual: return "BranchIfGreaterEqual";
+        case Opcode::BranchIfLess: return "BranchIfLess";
+        case Opcode::BranchIfLessEqual: return "BranchIfLessEqual";
+        case Opcode::BranchIfOverflow: return "BranchIfOverflow";
+        case Opcode::BranchIfNotOverflow: return "BranchIfNotOverflow";
+        case Opcode::BranchIfSign: return "BranchIfSign";
         
         // AS NOVAS
         case Opcode::And: return "And";
