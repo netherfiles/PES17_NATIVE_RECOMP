@@ -15,15 +15,16 @@ enum class Opcode {
     Push, Pop, Load, Store, Move, Address, Add, Subtract, Compare,
     CallDirect, CallIndirect, Branch, BranchIfEqual, BranchIfNotEqual, Return,
     Increment, Xor, ShiftLeft, Test, MoveZeroExtend, BranchIfAbove,
-    SetIfEqual, SubtractWithBorrow, AddWithCarry, BitScanForward, BitScanReverse, ByteSwap, BitTest, BitTestComplement, BitTestReset, BitTestSet,\n    ConvertByteToWord, ClearCarry, ClearDirection, Exchange, PushFlags, Fcmovu, BranchIndirect,
+    SetIfEqual, SubtractWithBorrow, AddWithCarry, BitScanForward, BitScanReverse, ByteSwap, BitTest,
+    BitTestComplement, BitTestReset, BitTestSet, ConvertByteToWord, ClearCarry, ClearDirection,
+    Exchange, PushFlags, Fcmovu, BranchIndirect,
     BranchIfAboveEqual, BranchIfBelow, BranchIfBelowEqual, BranchIfGreater, BranchIfGreaterEqual,
     BranchIfLess, BranchIfLessEqual, BranchIfOverflow, BranchIfNotOverflow, BranchIfSign,
-    
-    // OPCODES NOVOS (AQUI ESTAVA O ERRO)
-    And, Or, ShiftRight, 
+
+    And, Or, ShiftRight,
     PushFpu, PopFpu, AddFpu, MulFpu, DivFpu, FpuCompareFlags,
     MoveAligned,
-    
+
     Unsupported
 };
 

@@ -15,7 +15,8 @@ struct Flags {
     bool cf = false;
     bool sf = false;
     bool of = false;
-    bool pf = false;\n    bool df = false;
+    bool pf = false;
+    bool df = false;
 };
 
 class GuestMemory {
@@ -23,7 +24,7 @@ public:
     GuestMemory(std::uint32_t baseAddress, std::size_t size);
 
     std::uint32_t baseAddress() const { return baseAddress_; }
-    
+
     // Métodos para a ponte Win32
     std::uint32_t base() const { return baseAddress_; }
     std::uint8_t* data() { return data_.data(); }

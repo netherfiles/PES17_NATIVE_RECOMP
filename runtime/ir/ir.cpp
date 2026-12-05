@@ -30,7 +30,13 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::BitScanForward: return "BitScanForward";
         case Opcode::BitScanReverse: return "BitScanReverse";
         case Opcode::ByteSwap: return "ByteSwap";
-        case Opcode::BitTest: return "BitTest";\n        case Opcode::BitTestComplement: return "BitTestComplement";\n        case Opcode::BitTestReset: return "BitTestReset";\n        case Opcode::BitTestSet: return "BitTestSet";\n        case Opcode::ConvertByteToWord: return "ConvertByteToWord";\n        case Opcode::ClearCarry: return "ClearCarry";\n        case Opcode::ClearDirection: return "ClearDirection";
+        case Opcode::BitTest: return "BitTest";
+        case Opcode::BitTestComplement: return "BitTestComplement";
+        case Opcode::BitTestReset: return "BitTestReset";
+        case Opcode::BitTestSet: return "BitTestSet";
+        case Opcode::ConvertByteToWord: return "ConvertByteToWord";
+        case Opcode::ClearCarry: return "ClearCarry";
+        case Opcode::ClearDirection: return "ClearDirection";
         case Opcode::BranchIndirect: return "BranchIndirect";
         case Opcode::SubtractWithBorrow: return "SubtractWithBorrow";
         case Opcode::Exchange: return "Exchange";
@@ -46,8 +52,6 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::BranchIfOverflow: return "BranchIfOverflow";
         case Opcode::BranchIfNotOverflow: return "BranchIfNotOverflow";
         case Opcode::BranchIfSign: return "BranchIfSign";
-        
-        // AS NOVAS
         case Opcode::And: return "And";
         case Opcode::Or: return "Or";
         case Opcode::ShiftRight: return "ShiftRight";
@@ -58,7 +62,6 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::DivFpu: return "DivFpu";
         case Opcode::FpuCompareFlags: return "FpuCompareFlags";
         case Opcode::MoveAligned: return "MoveAligned";
-        
         case Opcode::Unsupported: return "Unsupported";
     }
     return "Unknown";
