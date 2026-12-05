@@ -30,7 +30,7 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::BitScanForward: return "BitScanForward";
         case Opcode::BitScanReverse: return "BitScanReverse";
         case Opcode::ByteSwap: return "ByteSwap";
-        case Opcode::BitTest: return "BitTest";
+        case Opcode::BitTest: return "BitTest";\n        case Opcode::BitTestComplement: return "BitTestComplement";\n        case Opcode::BitTestReset: return "BitTestReset";\n        case Opcode::BitTestSet: return "BitTestSet";\n        case Opcode::ConvertByteToWord: return "ConvertByteToWord";\n        case Opcode::ClearCarry: return "ClearCarry";\n        case Opcode::ClearDirection: return "ClearDirection";
         case Opcode::BranchIndirect: return "BranchIndirect";
         case Opcode::SubtractWithBorrow: return "SubtractWithBorrow";
         case Opcode::Exchange: return "Exchange";

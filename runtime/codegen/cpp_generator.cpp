@@ -557,31 +557,55 @@ bool emitInstruction(
             return true;
         }
 
-        case ir::Opcode::BitTest: {
+        case ir::Opcode::BitTest:
+        case ir::Opcode::BitTestComplement:
+        case ir::Opcode::BitTestReset:
+        case ir::Opcode::BitTestSet: {
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& base = instruction.operands[0];
             const auto& bit = instruction.operands[1];
             if (base.width != 32 || (base.kind != ir::OperandKind::Register && base.kind != ir::OperandKind::Memory) ||
                 (bit.kind != ir::OperandKind::Register && bit.kind != ir::OperandKind::Immediate) ||
                 (bit.kind == ir::OperandKind::Register && bit.width != 32)) {
-                error = "BT currently requires r/m32 and r32/imm8 operands at 0x" + hexAddress(instruction.sourceAddress);
+                error = "BT-family currently requires r/m32 and r32/imm8 operands at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            if (bit.kind == ir::OperandKind::Immediate) {
-                out << "        const std::int32_t bt_index_" << suffix << " = static_cast<std::int8_t>(" << immediateExpr(bit.immediate) << ");\n";
-            } else if (!emitRead(out, bit, "bt_index_" + suffix, error)) return false;
+            if (bit.kind == ir::OperandKind::Immediate)
+                out << "        const std::int32_t bt_index_" << suffix << " = static_cast<std::int8_t>(" << immediateExpr(bit.immediate) << ");\\n";
+            else if (!emitRead(out, bit, "bt_index_" + suffix, error)) return false;
+            const bool modifies = instruction.opcode != ir::Opcode::BitTest;
+            const char* transform = instruction.opcode == ir::Opcode::BitTestComplement ? "^" :
+                instruction.opcode == ir::Opcode::BitTestReset ? "&~" : "|";
             if (base.kind == ir::OperandKind::Register) {
-                out << "        state.flags.cf = ((" << regExpr(base.reg) << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\n";
+                out << "        const std::uint32_t bt_mask_" << suffix << " = 1u << (static_cast<std::uint32_t>(bt_index_" << suffix << ") & 31u);\\n"
+                    << "        state.flags.cf = (" << regExpr(base.reg) << " & bt_mask_" << suffix << ") != 0;\\n";
+                if (modifies) out << "        " << regExpr(base.reg) << " = " << regExpr(base.reg) << " " << transform << " bt_mask_" << suffix << ";\\n";
             } else {
-                out << "        const std::int64_t bt_signed_index_" << suffix << " = static_cast<std::int32_t>(bt_index_" << suffix << ");\n"
-                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / 32 : -(((-bt_signed_index_" << suffix << ") + 31) / 32);\n"
-                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * 4);\n"
-                    << "        const auto bt_value_" << suffix << " = state.memory.read32(bt_address_" << suffix << ");\n"
-                    << "        if (!bt_value_" << suffix << ") return false;\n"
-                    << "        state.flags.cf = ((*bt_value_" << suffix << " >> (bt_index_" << suffix << " & 31u)) & 1u) != 0;\n";
+                out << "        const std::int64_t bt_signed_index_" << suffix << " = static_cast<std::int32_t>(bt_index_" << suffix << ");\\n"
+                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / 32 : -(((-bt_signed_index_" << suffix << ") + 31) / 32);\\n"
+                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * 4);\\n"
+                    << "        const auto bt_value_" << suffix << " = state.memory.read32(bt_address_" << suffix << ");\\n"
+                    << "        if (!bt_value_" << suffix << ") return false;\\n"
+                    << "        const std::uint32_t bt_mask_" << suffix << " = 1u << (static_cast<std::uint32_t>(bt_index_" << suffix << ") & 31u);\\n"
+                    << "        state.flags.cf = (*bt_value_" << suffix << " & bt_mask_" << suffix << ") != 0;\\n";
+                if (modifies) out << "        if (!state.memory.write32(bt_address_" << suffix << ", *bt_value_" << suffix << " " << transform << " bt_mask_" << suffix << ")) return false;\\n";
             }
             return true;
         }
+
+        case ir::Opcode::ConvertByteToWord:
+            out << "        { const std::uint32_t eax_ = " << regExpr(ir::Register::EAX)
+                << "; const std::uint32_t ax_ = static_cast<std::uint16_t>(static_cast<std::int16_t>(static_cast<std::int8_t>(eax_ & 0xffu))); "
+                << regExpr(ir::Register::EAX) << " = (eax_ & 0xffff0000u) | ax_; }\\n";
+            return true;
+
+        case ir::Opcode::ClearCarry:
+            out << "        state.flags.cf = false;\\n";
+            return true;
+
+        case ir::Opcode::ClearDirection:
+            out << "        state.flags.df = false;\\n";
+            return true;
 
         case ir::Opcode::SubtractWithBorrow: {
             if (!requireOperands(instruction, 2, error)) return false;
@@ -615,7 +639,7 @@ bool emitInstruction(
 
         case ir::Opcode::PushFlags: {
             out << "        state.reg(pes17::ir::Register::ESP) -= 4u;\n"
-                << "        const std::uint32_t eflags_" << suffix << " = (state.flags.cf ? 1u : 0u) | (state.flags.pf ? 4u : 0u) | (state.flags.zf ? 64u : 0u) | (state.flags.sf ? 128u : 0u) | (state.flags.of ? 2048u : 0u) | 2u;\n"
+                << "        const std::uint32_t eflags_" << suffix << " = (state.flags.cf ? 1u : 0u) | (state.flags.pf ? 4u : 0u) | (state.flags.zf ? 64u : 0u) | (state.flags.sf ? 128u : 0u) | (state.flags.of ? 2048u : 0u) | (state.flags.df ? 1024u : 0u) | 2u;\n"
                 << "        if (!state.memory.write32(state.reg(pes17::ir::Register::ESP), eflags_" << suffix << ")) return false;\n";
             return true;
         }

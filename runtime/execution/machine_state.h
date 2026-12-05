@@ -15,7 +15,7 @@ struct Flags {
     bool cf = false;
     bool sf = false;
     bool of = false;
-    bool pf = false;
+    bool pf = false;\n    bool df = false;
 };
 
 class GuestMemory {

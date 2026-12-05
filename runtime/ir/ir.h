@@ -8,14 +8,14 @@
 namespace pes17::ir {
 
 enum class Flag : std::uint8_t {
-    ZF = 1 << 0, CF = 1 << 1, SF = 1 << 2, OF = 1 << 3, PF = 1 << 4
+    ZF = 1 << 0, CF = 1 << 1, SF = 1 << 2, OF = 1 << 3, PF = 1 << 4, DF = 1 << 5
 };
 
 enum class Opcode {
     Push, Pop, Load, Store, Move, Address, Add, Subtract, Compare,
     CallDirect, CallIndirect, Branch, BranchIfEqual, BranchIfNotEqual, Return,
     Increment, Xor, ShiftLeft, Test, MoveZeroExtend, BranchIfAbove,
-    SetIfEqual, SubtractWithBorrow, AddWithCarry, BitScanForward, BitScanReverse, ByteSwap, BitTest, Exchange, PushFlags, Fcmovu, BranchIndirect,
+    SetIfEqual, SubtractWithBorrow, AddWithCarry, BitScanForward, BitScanReverse, ByteSwap, BitTest, BitTestComplement, BitTestReset, BitTestSet,\n    ConvertByteToWord, ClearCarry, ClearDirection, Exchange, PushFlags, Fcmovu, BranchIndirect,
     BranchIfAboveEqual, BranchIfBelow, BranchIfBelowEqual, BranchIfGreater, BranchIfGreaterEqual,
     BranchIfLess, BranchIfLessEqual, BranchIfOverflow, BranchIfNotOverflow, BranchIfSign,
     

@@ -133,6 +133,12 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_BSR: result.opcode = Opcode::BitScanReverse; result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_BSWAP: result.opcode = Opcode::ByteSwap; break;
         case X86_INS_BT: result.opcode = Opcode::BitTest; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_BTC: result.opcode = Opcode::BitTestComplement; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_BTR: result.opcode = Opcode::BitTestReset; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_BTS: result.opcode = Opcode::BitTestSet; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_CBW: result.opcode = Opcode::ConvertByteToWord; break;
+        case X86_INS_CLC: result.opcode = Opcode::ClearCarry; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_CLD: result.opcode = Opcode::ClearDirection; result.flagsWritten = static_cast<std::uint8_t>(Flag::DF); break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
         case X86_INS_PUSHFD: result.opcode = Opcode::PushFlags; break;
         case X86_INS_FCMOVU: result.opcode = Opcode::Fcmovu; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
