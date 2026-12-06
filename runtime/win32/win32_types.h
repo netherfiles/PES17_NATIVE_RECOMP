@@ -236,6 +236,12 @@ extern "C" void Win32_Log(const char* fmt, ...) __attribute__((format(printf, 1,
 // ADICIONADO AQUI (Estava faltando!)
 extern "C" void Win32_ConfigureGuestMemory(void* host_base, std::uint32_t guest_lo, std::uint64_t guest_hi);
 
+// Translates between guest 32-bit addresses and host pointers using the mapping
+// installed by Win32_ConfigureGuestMemory. Addresses outside the guest range are
+// returned unchanged (the Win32 arena is mapped inside the guest address space).
+extern "C" void*    Win32_GuestToHost(std::uint32_t guestAddress);
+extern "C" std::uint32_t Win32_HostToGuest(const void* hostPointer);
+
 extern "C" uint32_t Win32_RegisterExport(const char* dll, const char* name, void* hostFn);
 extern "C" uint32_t Win32_ResolveImport(const char* dll, const char* name);
 extern "C" void* Win32_ResolveThunk(uint32_t guestAddr);
