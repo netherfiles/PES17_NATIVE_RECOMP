@@ -228,13 +228,13 @@ bool emitFpuRead(
             out << "        const auto " << variable << "_bits = state.memory.read32("
                 << addressExpr(operand.memory) << ");\n"
                 << "        if (!" << variable << "_bits) return false;\n"
-                << "        const long double " << variable << " = static_cast<long double>(std::bit_cast<float>(*"
+                << "        const long double " << variable << " = static_cast<long double>(pes17::bit_cast<float>(*"
                 << variable << "_bits));\n";
         } else {
             out << "        const auto " << variable << "_bits = state.memory.read64("
                 << addressExpr(operand.memory) << ");\n"
                 << "        if (!" << variable << "_bits) return false;\n"
-                << "        const long double " << variable << " = static_cast<long double>(std::bit_cast<double>(*"
+                << "        const long double " << variable << " = static_cast<long double>(pes17::bit_cast<double>(*"
                 << variable << "_bits));\n";
         }
         return true;
@@ -397,10 +397,10 @@ bool emitInstruction(
             if (src.kind == ir::OperandKind::Memory && (src.width == 32 || src.width == 64)) {
                 if (src.width == 32) out << "        const auto fpu_load_" << suffix << " = state.memory.read32(" << addressExpr(src.memory) << ");\n"
                     << "        if (!fpu_load_" << suffix << ") return false;\n"
-                    << "        state.pushFpu(static_cast<long double>(std::bit_cast<float>(*fpu_load_" << suffix << ")));\n";
+                    << "        state.pushFpu(static_cast<long double>(pes17::bit_cast<float>(*fpu_load_" << suffix << ")));\n";
                 else out << "        const auto fpu_load_" << suffix << " = state.memory.read64(" << addressExpr(src.memory) << ");\n"
                     << "        if (!fpu_load_" << suffix << ") return false;\n"
-                    << "        state.pushFpu(static_cast<long double>(std::bit_cast<double>(*fpu_load_" << suffix << ")));\n";
+                    << "        state.pushFpu(static_cast<long double>(pes17::bit_cast<double>(*fpu_load_" << suffix << ")));\n";
                 return true;
             }
             error = "Unsupported FLD/FILD operand form at 0x" + hexAddress(instruction.sourceAddress);
@@ -448,9 +448,9 @@ bool emitInstruction(
                 return true;
             }
             if (dst.kind == ir::OperandKind::Memory && (dst.width == 32 || dst.width == 64)) {
-                if (dst.width == 32) out << "        const std::uint32_t fpu_store_" << suffix << " = std::bit_cast<std::uint32_t>(static_cast<float>(state.fpu(0)));\n"
+                if (dst.width == 32) out << "        const std::uint32_t fpu_store_" << suffix << " = pes17::bit_cast<std::uint32_t>(static_cast<float>(state.fpu(0)));\n"
                     << "        if (!state.memory.write32(" << addressExpr(dst.memory) << ", fpu_store_" << suffix << ")) return false;\n";
-                else out << "        const std::uint64_t fpu_store_" << suffix << " = std::bit_cast<std::uint64_t>(static_cast<double>(state.fpu(0)));\n"
+                else out << "        const std::uint64_t fpu_store_" << suffix << " = pes17::bit_cast<std::uint64_t>(static_cast<double>(state.fpu(0)));\n"
                     << "        if (!state.memory.write64(" << addressExpr(dst.memory) << ", fpu_store_" << suffix << ")) return false;\n";
                 if (shouldPop) out << "        state.popFpu();\n";
                 return true;
@@ -1890,7 +1890,7 @@ bool emitInstruction(
             }
             // Out-of-range and NaN inputs produce the x86 "integer indefinite"
             // value 0x80000000 instead of undefined behaviour.
-            out << "        const double cvttsd2si_value_" << suffix << " = std::bit_cast<double>(" << bits << ");\n"
+            out << "        const double cvttsd2si_value_" << suffix << " = pes17::bit_cast<double>(" << bits << ");\n"
                 << "        const bool cvttsd2si_out_of_range_" << suffix << " = !(cvttsd2si_value_" << suffix
                 << " >= -2147483648.0 && cvttsd2si_value_" << suffix << " <= 2147483647.0);\n"
                 << "        const std::uint32_t cvttsd2si_result_" << suffix << " = cvttsd2si_out_of_range_" << suffix
@@ -1926,8 +1926,8 @@ GeneratedCode CppGenerator::generate(
     std::ostringstream out;
     out << "#include <cstdint>\n"
         << "#include <cmath>\n"
-        << "#include <bit>\n"
         << "#include <utility>\n"
+        << "#include \"runtime/execution/bit_cast_compat.h\"\n"
         << "#include \"runtime/execution/machine_state.h\"\n"
         << "#include \"runtime/execution/alu_helpers.h\"\n"
         << "#include \"runtime/execution/function_registry.h\"\n"

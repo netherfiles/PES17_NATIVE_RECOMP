@@ -4,3 +4,4 @@ runtime-v*/
 *.exe
 *.dll
 *.cpk
+__pycache__/
