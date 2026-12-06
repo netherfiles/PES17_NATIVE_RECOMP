@@ -18,7 +18,9 @@ set(PES17_RUNTIME_SOURCES
  runtime/analysis/basic_block_builder.cpp runtime/analysis/function_analyzer.cpp
  runtime/analysis/function_normalizer.cpp runtime/analysis/call_graph_analyzer.cpp
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
- runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp)
+ runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp
+ runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
+ runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_bridge.cpp)
 if(NOT DEFINED PES17_BUILD_COMMIT)
  set(PES17_BUILD_COMMIT "local")
 endif()
@@ -27,7 +29,8 @@ if(NOT DEFINED PES17_BUILD_RUN_ID)
 endif()
 if(ANDROID)
  add_library(pes17 SHARED jni_bridge.cpp runtime/android/native_analyzer.cpp ${PES17_RUNTIME_SOURCES})
- target_include_directories(pes17 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime)
+ # Generated sources include "runtime/..." paths, so the project root must be an include dir.
+ target_include_directories(pes17 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/runtime/win32)
  target_compile_definitions(pes17 PRIVATE
   PES17_BUILD_COMMIT="${PES17_BUILD_COMMIT}"
   PES17_BUILD_RUN_ID="${PES17_BUILD_RUN_ID}")
@@ -36,11 +39,10 @@ if(ANDROID)
  target_link_libraries(pes17 PRIVATE capstone log)
 else()
  add_executable(pes17_host runtime/main.cpp runtime/core/build_info.cpp ${PES17_RUNTIME_SOURCES}
-  runtime/execution/machine_state.cpp runtime/execution/machine_state_test.cpp
+  runtime/execution/machine_state_test.cpp
   runtime/execution/executor.cpp runtime/execution/function_executor.cpp
-  runtime/execution/function_executor_test.cpp runtime/execution/executor_test.cpp
-  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_bridge.cpp)
- target_include_directories(pes17_host PRIVATE runtime runtime/win32)
+  runtime/execution/function_executor_test.cpp runtime/execution/executor_test.cpp)
+ target_include_directories(pes17_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_host PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_host PRIVATE capstone)
 endif()
