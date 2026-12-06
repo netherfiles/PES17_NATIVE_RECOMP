@@ -243,6 +243,27 @@ bool emitFpuRead(
     return false;
 }
 
+bool emitFpuReadInteger(
+    std::ostringstream& out,
+    const ir::Operand& operand,
+    const std::string& variable,
+    std::string& error) {
+
+    const unsigned width = widthOf(operand);
+    if (operand.kind != ir::OperandKind::Memory ||
+        (width != 16 && width != 32 && width != 64)) {
+        error = "Unsupported integer x87 memory operand";
+        return false;
+    }
+    const char* reader = width == 16 ? "read16" : width == 32 ? "read32" : "read64";
+    out << "        const auto " << variable << "_bits = state.memory." << reader
+        << "(" << addressExpr(operand.memory) << ");\n"
+        << "        if (!" << variable << "_bits) return false;\n"
+        << "        const long double " << variable << " = static_cast<long double>(static_cast<std::int"
+        << width << "_t>(*" << variable << "_bits));\n";
+    return true;
+}
+
 bool emitPushReturnAddress(
     std::ostringstream& out,
     const ir::Instruction& instruction,
@@ -302,6 +323,41 @@ bool requireOperands(
         return false;
     }
     return true;
+}
+
+bool emitSetByte(
+    std::ostringstream& out,
+    const ir::Instruction& instruction,
+    const std::string& condition,
+    const std::string& suffix,
+    std::string& error) {
+
+    if (!requireOperands(instruction, 1, error)) return false;
+    const auto& dst = instruction.operands[0];
+    if (dst.width != 8) {
+        error = "SETcc destination must be 8-bit at 0x" + hexAddress(instruction.sourceAddress);
+        return false;
+    }
+    const std::string value = "setcc_" + suffix;
+    out << "        const std::uint8_t " << value << " = (" << condition << ") ? 1u : 0u;\n";
+    if (dst.kind == ir::OperandKind::Register) {
+        if (dst.reg == ir::Register::None || dst.regBitOffset > 8) {
+            error = "Unsupported SETcc destination register at 0x" + hexAddress(instruction.sourceAddress);
+            return false;
+        }
+        const std::uint32_t mask = 0xffu << dst.regBitOffset;
+        out << "        " << regExpr(dst.reg) << " = (" << regExpr(dst.reg)
+            << " & ~" << immediateExpr(mask) << ") | (static_cast<std::uint32_t>("
+            << value << ") << " << static_cast<unsigned>(dst.regBitOffset) << "u);\n";
+        return true;
+    }
+    if (dst.kind == ir::OperandKind::Memory) {
+        out << "        if (!state.memory.write8(" << addressExpr(dst.memory)
+            << ", " << value << ")) return false;\n";
+        return true;
+    }
+    error = "Invalid SETcc destination at 0x" + hexAddress(instruction.sourceAddress);
+    return false;
 }
 
 bool emitInstruction(
@@ -444,7 +500,11 @@ bool emitInstruction(
                 error = "x87 arithmetic requires an ST(i) destination at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            if (!emitFpuRead(out, src, "fpu_rhs_" + suffix, error)) return false;
+            const bool integerSource = mnemonic.rfind("fi", 0) == 0 &&
+                src.kind == ir::OperandKind::Memory;
+            if (integerSource
+                    ? !emitFpuReadInteger(out, src, "fpu_rhs_" + suffix, error)
+                    : !emitFpuRead(out, src, "fpu_rhs_" + suffix, error)) return false;
 
             if (reverse)
                 out << "        state.fpu(" << static_cast<unsigned>(dst.fpuIndex) << "u) = fpu_rhs_"
@@ -463,6 +523,10 @@ bool emitInstruction(
 
         case ir::Opcode::FpuSqrt:
             out << "        state.fpu(0) = std::sqrt(state.fpu(0));\n";
+            return true;
+
+        case ir::Opcode::FpuAbs:
+            out << "        state.fpu(0) = std::fabs(state.fpu(0));\n";
             return true;
 
         case ir::Opcode::Fcmovu: {
@@ -493,33 +557,33 @@ bool emitInstruction(
             return true;
         }
 
-        case ir::Opcode::SetIfEqual: {
-            if (!requireOperands(instruction, 1, error)) return false;
-            const auto& dst = instruction.operands[0];
-            if (dst.width != 8) {
-                error = "SETE destination must be 8-bit at 0x" + hexAddress(instruction.sourceAddress);
+        case ir::Opcode::SetIfEqual:
+            return emitSetByte(out, instruction, "state.flags.zf", suffix, error);
+
+        case ir::Opcode::SetCondition: {
+            const std::string& m = instruction.originalMnemonic;
+            std::string condition;
+            if (m == "seto") condition = "state.flags.of";
+            else if (m == "setno") condition = "!state.flags.of";
+            else if (m == "setb" || m == "setc" || m == "setnae") condition = "state.flags.cf";
+            else if (m == "setae" || m == "setnb" || m == "setnc") condition = "!state.flags.cf";
+            else if (m == "sete" || m == "setz") condition = "state.flags.zf";
+            else if (m == "setne" || m == "setnz") condition = "!state.flags.zf";
+            else if (m == "setbe" || m == "setna") condition = "state.flags.cf || state.flags.zf";
+            else if (m == "seta" || m == "setnbe") condition = "!state.flags.cf && !state.flags.zf";
+            else if (m == "sets") condition = "state.flags.sf";
+            else if (m == "setns") condition = "!state.flags.sf";
+            else if (m == "setp" || m == "setpe") condition = "state.flags.pf";
+            else if (m == "setnp" || m == "setpo") condition = "!state.flags.pf";
+            else if (m == "setl" || m == "setnge") condition = "state.flags.sf != state.flags.of";
+            else if (m == "setge" || m == "setnl") condition = "state.flags.sf == state.flags.of";
+            else if (m == "setle" || m == "setng") condition = "state.flags.zf || (state.flags.sf != state.flags.of)";
+            else if (m == "setg" || m == "setnle") condition = "!state.flags.zf && (state.flags.sf == state.flags.of)";
+            if (condition.empty()) {
+                error = "Unsupported SETcc condition '" + m + "' at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            const std::string value = "sete_" + suffix;
-            out << "        const std::uint8_t " << value << " = state.flags.zf ? 1u : 0u;\n";
-            if (dst.kind == ir::OperandKind::Register) {
-                if (dst.reg == ir::Register::None || dst.regBitOffset > 8) {
-                    error = "Unsupported SETE destination register at 0x" + hexAddress(instruction.sourceAddress);
-                    return false;
-                }
-                const std::uint32_t mask = 0xffu << dst.regBitOffset;
-                out << "        " << regExpr(dst.reg) << " = (" << regExpr(dst.reg)
-                    << " & ~" << immediateExpr(mask) << ") | (static_cast<std::uint32_t>("
-                    << value << ") << " << static_cast<unsigned>(dst.regBitOffset) << "u);\n";
-                return true;
-            }
-            if (dst.kind == ir::OperandKind::Memory) {
-                out << "        if (!state.memory.write8(" << addressExpr(dst.memory)
-                    << ", " << value << ")) return false;\n";
-                return true;
-            }
-            error = "Invalid SETE destination at 0x" + hexAddress(instruction.sourceAddress);
-            return false;
+            return emitSetByte(out, instruction, condition, suffix, error);
         }
 
         case ir::Opcode::MoveZeroExtend: {
@@ -527,10 +591,18 @@ bool emitInstruction(
             const auto& dst = instruction.operands[0];
             const auto& src = instruction.operands[1];
             const unsigned sourceWidth = widthOf(src);
-            if (dst.kind != ir::OperandKind::Register || dst.width != 32 ||
-                (sourceWidth != 8 && sourceWidth != 16)) {
-                error = "MOVZX requires a 32-bit register destination and an 8/16-bit source at 0x" + hexAddress(instruction.sourceAddress);
+            const unsigned dstWidth = widthOf(dst);
+            if (dst.kind != ir::OperandKind::Register ||
+                (dstWidth != 16 && dstWidth != 32) ||
+                (sourceWidth != 8 && sourceWidth != 16) ||
+                sourceWidth > dstWidth) {
+                error = "MOVZX requires a 16/32-bit register destination and a narrower 8/16-bit source at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
+            }
+            if (sourceWidth == dstWidth) {
+                // Capstone accepts the redundant 66-prefixed form (movzx ax, r/m16).
+                if (!emitRead(out, src, "movzx_" + suffix, error)) return false;
+                return emitWrite(out, dst, "movzx_" + suffix, error);
             }
             const std::string value = "movzx_" + suffix;
             if (src.kind == ir::OperandKind::Register) {
@@ -561,10 +633,17 @@ bool emitInstruction(
             const auto& dst = instruction.operands[0];
             const auto& src = instruction.operands[1];
             const unsigned sourceWidth = widthOf(src);
-            if (dst.kind != ir::OperandKind::Register || dst.width != 32 ||
-                (sourceWidth != 8 && sourceWidth != 16)) {
-                error = "MOVSX requires a 32-bit register destination and an 8/16-bit source at 0x" + hexAddress(instruction.sourceAddress);
+            const unsigned dstWidth = widthOf(dst);
+            if (dst.kind != ir::OperandKind::Register ||
+                (dstWidth != 16 && dstWidth != 32) ||
+                (sourceWidth != 8 && sourceWidth != 16) ||
+                sourceWidth > dstWidth) {
+                error = "MOVSX requires a 16/32-bit register destination and a narrower 8/16-bit source at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
+            }
+            if (sourceWidth == dstWidth) {
+                if (!emitRead(out, src, "movsx_" + suffix, error)) return false;
+                return emitWrite(out, dst, "movsx_" + suffix, error);
             }
             if (!emitRead(out, src, "movsx_" + suffix, error)) return false;
             const std::string value = "movsx_wide_" + suffix;
@@ -596,7 +675,8 @@ bool emitInstruction(
                 << "        state.flags.cf = false;\n"
                 << "        state.flags.of = false;\n"
                 << "        state.flags.zf = value_" << suffix << " == 0;\n"
-                << "        state.flags.sf = (value_" << suffix << " & " << signLiteral(width) << ") != 0;\n";
+                << "        state.flags.sf = (value_" << suffix << " & " << signLiteral(width) << ") != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
@@ -686,8 +766,11 @@ bool emitInstruction(
                     << ") & (lhs_" << suffix << " ^ value_" << suffix
                     << ")) & " << sign << ") != 0;\n";
             }
-            out << "        state.flags.zf = value_" << suffix << " == 0;\n"
-                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n";
+            out << "        state.flags.af = ((lhs_" << suffix << " ^ rhs_" << suffix
+                << " ^ value_" << suffix << ") & 0x10u) != 0;\n"
+                << "        state.flags.zf = value_" << suffix << " == 0;\n"
+                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             if (instruction.opcode != ir::Opcode::Compare)
                 return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
             return true;
@@ -703,8 +786,10 @@ bool emitInstruction(
                 << ") & " << mask << ";\n"
                 << "        state.flags.cf = lhs_" << suffix << " != 0;\n"
                 << "        state.flags.of = lhs_" << suffix << " == " << sign << ";\n"
+                << "        state.flags.af = (lhs_" << suffix << " & 0x0fu) != 0u;\n"
                 << "        state.flags.zf = value_" << suffix << " == 0;\n"
-                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n";
+                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
@@ -726,7 +811,7 @@ bool emitInstruction(
                     << (isSigned
                         ? "static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(mul_lhs_" + suffix +
                           ")) * static_cast<std::int64_t>(static_cast<std::int32_t>(mul_rhs_" + suffix + ")))"
-                        : "static_cast<std::uint64_t>(mul_lhs_" + suffix + ") * mul_rhs_" + suffix + "u")
+                        : "static_cast<std::uint64_t>(mul_lhs_" + suffix + ") * mul_rhs_" + suffix)
                     << ";\n"
                     << "        state.reg(pes17::ir::Register::EAX) = static_cast<std::uint32_t>(mul_wide_" << suffix << ");\n"
                     << "        state.reg(pes17::ir::Register::EDX) = static_cast<std::uint32_t>(mul_wide_" << suffix << " >> 32u);\n"
@@ -764,7 +849,10 @@ bool emitInstruction(
         case ir::Opcode::BranchIfLessEqual:
         case ir::Opcode::BranchIfOverflow:
         case ir::Opcode::BranchIfNotOverflow:
-        case ir::Opcode::BranchIfSign: {
+        case ir::Opcode::BranchIfSign:
+        case ir::Opcode::BranchIfNotSign:
+        case ir::Opcode::BranchIfParity:
+        case ir::Opcode::BranchIfNotParity: {
             if (!instruction.hasTarget) {
                 error = "Conditional branch without target at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
@@ -789,6 +877,9 @@ bool emitInstruction(
                 case ir::Opcode::BranchIfOverflow: condition = "state.flags.of"; break;
                 case ir::Opcode::BranchIfNotOverflow: condition = "!state.flags.of"; break;
                 case ir::Opcode::BranchIfSign: condition = "state.flags.sf"; break;
+                case ir::Opcode::BranchIfNotSign: condition = "!state.flags.sf"; break;
+                case ir::Opcode::BranchIfParity: condition = "state.flags.pf"; break;
+                case ir::Opcode::BranchIfNotParity: condition = "!state.flags.pf"; break;
                 default: break;
             }
             out << "        if (" << condition << ") goto " << blockLabel(instruction.target) << ";\n"
@@ -801,12 +892,13 @@ bool emitInstruction(
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
             if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
             const unsigned width = widthOf(instruction.operands[0]);
-            out << "        const std::uint32_t value_" << suffix << " = (lhs_" << suffix
+            out                 << "        const std::uint32_t value_" << suffix << " = (lhs_" << suffix
                 << " & rhs_" << suffix << ") & " << maskLiteral(width) << ";\n"
                 << "        state.flags.zf = value_" << suffix << " == 0;\n"
                 << "        state.flags.cf = false;\n"
                 << "        state.flags.of = false;\n"
-                << "        state.flags.sf = (value_" << suffix << " & " << signLiteral(width) << ") != 0;\n";
+                << "        state.flags.sf = (value_" << suffix << " & " << signLiteral(width) << ") != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return true;
         }
 
@@ -815,26 +907,31 @@ bool emitInstruction(
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
             const unsigned width = widthOf(instruction.operands[0]);
             const std::string sign = signLiteral(width);
-            out << "        const std::uint32_t value_" << suffix << " = (lhs_" << suffix
+            out                 << "        const std::uint32_t value_" << suffix << " = (lhs_" << suffix
                 << " + 1u) & " << maskLiteral(width) << ";\n"
+                << "        state.flags.af = (lhs_" << suffix << " & 0x0fu) == 0x0fu;\n"
                 << "        state.flags.zf = value_" << suffix << " == 0;\n"
                 << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
-                << "        state.flags.of = value_" << suffix << " == " << sign << ";\n";
+                << "        state.flags.of = value_" << suffix << " == " << sign << ";\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
         case ir::Opcode::AddWithCarry: {
             if (!requireOperands(instruction, 2, error)) return false;
             const unsigned width = widthOf(instruction.operands[0]);
-            if (width != 32) { error = "ADC currently requires 32-bit operands at 0x" + hexAddress(instruction.sourceAddress); return false; }
+            const std::string mask = maskLiteral(width);
+            const std::string sign = signLiteral(width);
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
             if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
-            out << "        const std::uint64_t wide_" << suffix << " = static_cast<std::uint64_t>(lhs_" << suffix << ") + rhs_" << suffix << " + (state.flags.cf ? 1u : 0u);\n"
-                << "        const std::uint32_t value_" << suffix << " = static_cast<std::uint32_t>(wide_" << suffix << ");\n"
-                << "        const std::int64_t signed_wide_" << suffix << " = static_cast<std::int64_t>(static_cast<std::int32_t>(lhs_" << suffix << ")) + static_cast<std::int64_t>(static_cast<std::int32_t>(rhs_" << suffix << ")) + (state.flags.cf ? 1 : 0);\n"
-                << "        state.flags.cf = (wide_" << suffix << " >> 32u) != 0;\n"
-                << "        state.flags.of = signed_wide_" << suffix << " > 2147483647LL || signed_wide_" << suffix << " < (-2147483647LL - 1LL);\n"
-                << "        state.flags.zf = value_" << suffix << " == 0; state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\n"
+            out << "        const std::uint32_t carry_" << suffix << " = state.flags.cf ? 1u : 0u;\n"
+                << "        const std::uint64_t wide_" << suffix << " = static_cast<std::uint64_t>(lhs_" << suffix << ") + rhs_" << suffix << " + carry_" << suffix << ";\n"
+                << "        const std::uint32_t value_" << suffix << " = static_cast<std::uint32_t>(wide_" << suffix << ") & " << mask << ";\n"
+                << "        state.flags.cf = wide_" << suffix << " > " << mask << ";\n"
+                << "        state.flags.of = ((~(lhs_" << suffix << " ^ rhs_" << suffix
+                << ") & (lhs_" << suffix << " ^ value_" << suffix << ")) & " << sign << ") != 0;\n"
+                << "        state.flags.af = ((lhs_" << suffix << " & 0x0fu) + (rhs_" << suffix << " & 0x0fu) + carry_" << suffix << ") > 0x0fu;\n"
+                << "        state.flags.zf = value_" << suffix << " == 0; state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
                 << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
@@ -842,10 +939,20 @@ bool emitInstruction(
         case ir::Opcode::BitScanForward: {
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& dst = instruction.operands[0];
-            if (dst.kind != ir::OperandKind::Register || dst.width != 32 || instruction.operands[1].width != 32) { error = "BSF currently requires 32-bit register destination and source at 0x" + hexAddress(instruction.sourceAddress); return false; }
+            const unsigned width = widthOf(dst);
+            if (dst.kind != ir::OperandKind::Register ||
+                (width != 16 && width != 32) ||
+                widthOf(instruction.operands[1]) != width) {
+                error = "BSF requires matching 16/32-bit register destination and source at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
             if (!emitRead(out, instruction.operands[1], "bsf_src_" + suffix, error)) return false;
             out << "        if (bsf_src_" << suffix << " == 0u) state.flags.zf = true;\n"
-                << "        else { state.flags.zf = false; " << regExpr(dst.reg) << " = static_cast<std::uint32_t>(__builtin_ctz(bsf_src_" << suffix << ")); }\n";
+                << "        else {\n"
+                << "            state.flags.zf = false;\n";
+            if (!emitWrite(out, dst,
+                    "static_cast<std::uint32_t>(__builtin_ctz(bsf_src_" + suffix + "))", error)) return false;
+            out << "        }\n";
             return true;
         }
 
@@ -853,26 +960,37 @@ bool emitInstruction(
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& dst = instruction.operands[0];
             const auto& src = instruction.operands[1];
-            if (dst.kind != ir::OperandKind::Register || dst.width != 32 || src.width != 32) {
-                error = "BSR currently requires a 32-bit register destination and source at 0x" + hexAddress(instruction.sourceAddress);
+            const unsigned width = widthOf(dst);
+            if (dst.kind != ir::OperandKind::Register ||
+                (width != 16 && width != 32) || widthOf(src) != width) {
+                error = "BSR requires matching 16/32-bit register destination and source at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
             if (!emitRead(out, src, "bsr_src_" + suffix, error)) return false;
             out << "        if (bsr_src_" << suffix << " == 0u) state.flags.zf = true;\n"
-                << "        else { state.flags.zf = false; " << regExpr(dst.reg)
-                << " = 31u - static_cast<std::uint32_t>(__builtin_clz(bsr_src_" << suffix << ")); }\n";
+                << "        else {\n"
+                << "            state.flags.zf = false;\n";
+            if (!emitWrite(out, dst,
+                    "31u - static_cast<std::uint32_t>(__builtin_clz(bsr_src_" + suffix + "))", error)) return false;
+            out << "        }\n";
             return true;
         }
 
         case ir::Opcode::ByteSwap: {
             if (!requireOperands(instruction, 1, error)) return false;
             const auto& dst = instruction.operands[0];
-            if (dst.kind != ir::OperandKind::Register || dst.width != 32) {
-                error = "BSWAP currently requires a 32-bit register at 0x" + hexAddress(instruction.sourceAddress);
+            const unsigned width = widthOf(dst);
+            if (dst.kind != ir::OperandKind::Register || (width != 16 && width != 32)) {
+                error = "BSWAP currently requires a 16/32-bit register at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
-            out << "        " << regExpr(dst.reg) << " = __builtin_bswap32(" << regExpr(dst.reg) << ");\n";
-            return true;
+            if (!emitRead(out, dst, "bswap_src_" + suffix, error)) return false;
+            const std::string value = "bswap_value_" + suffix;
+            if (width == 16)
+                out << "        const std::uint32_t " << value << " = static_cast<std::uint32_t>(__builtin_bswap16(static_cast<std::uint16_t>(bswap_src_" << suffix << ")));\n";
+            else
+                out << "        const std::uint32_t " << value << " = __builtin_bswap32(bswap_src_" << suffix << ");\n";
+            return emitWrite(out, dst, value, error);
         }
 
         case ir::Opcode::BitTest:
@@ -882,10 +1000,11 @@ bool emitInstruction(
             if (!requireOperands(instruction, 2, error)) return false;
             const auto& base = instruction.operands[0];
             const auto& bit = instruction.operands[1];
-            if (base.width != 32 || (base.kind != ir::OperandKind::Register && base.kind != ir::OperandKind::Memory) ||
+            const unsigned width = widthOf(base);
+            if ((width != 16 && width != 32) || (base.kind != ir::OperandKind::Register && base.kind != ir::OperandKind::Memory) ||
                 (bit.kind != ir::OperandKind::Register && bit.kind != ir::OperandKind::Immediate) ||
-                (bit.kind == ir::OperandKind::Register && bit.width != 32)) {
-                error = "BT-family currently requires r/m32 and r32/imm8 operands at 0x" + hexAddress(instruction.sourceAddress);
+                (bit.kind == ir::OperandKind::Register && widthOf(bit) != width)) {
+                error = "BT-family requires r/m16/r/m32 and r16/r32/imm8 operands at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
             if (bit.kind == ir::OperandKind::Immediate)
@@ -895,18 +1014,27 @@ bool emitInstruction(
             const char* transform = instruction.opcode == ir::Opcode::BitTestComplement ? "^" :
                 instruction.opcode == ir::Opcode::BitTestReset ? "&~" : "|";
             if (base.kind == ir::OperandKind::Register) {
-                out << "        const std::uint32_t bt_mask_" << suffix << " = 1u << (static_cast<std::uint32_t>(bt_index_" << suffix << ") & 31u);\n"
-                    << "        state.flags.cf = (" << regExpr(base.reg) << " & bt_mask_" << suffix << ") != 0;\n";
-                if (modifies) out << "        " << regExpr(base.reg) << " = " << regExpr(base.reg) << " " << transform << " bt_mask_" << suffix << ";\n";
+                if (!emitRead(out, base, "bt_value_" + suffix, error)) return false;
+                out << "        const std::uint32_t bt_mask_" << suffix << " = 1u << (static_cast<std::uint32_t>(bt_index_" << suffix << ") & " << (width - 1) << "u);\n"
+                    << "        state.flags.cf = (bt_value_" << suffix << " & bt_mask_" << suffix << ") != 0;\n";
+                if (modifies)
+                    return emitWrite(out, base,
+                        "(bt_value_" + suffix + " " + std::string(transform) + " bt_mask_" + suffix + ")", error);
             } else {
+                const unsigned wordBytes = width / 8;
+                const char* reader = width == 16 ? "read16" : "read32";
+                const char* writer = width == 16 ? "write16" : "write32";
                 out << "        const std::int64_t bt_signed_index_" << suffix << " = static_cast<std::int32_t>(bt_index_" << suffix << ");\n"
-                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / 32 : -(((-bt_signed_index_" << suffix << ") + 31) / 32);\n"
-                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * 4);\n"
-                    << "        const auto bt_value_" << suffix << " = state.memory.read32(bt_address_" << suffix << ");\n"
+                    << "        const std::int64_t bt_word_delta_" << suffix << " = bt_signed_index_" << suffix << " >= 0 ? bt_signed_index_" << suffix << " / " << width << " : -(((-bt_signed_index_" << suffix << ") + " << (width - 1) << ") / " << width << ");\n"
+                    << "        const std::uint32_t bt_address_" << suffix << " = static_cast<std::uint32_t>(static_cast<std::int64_t>(" << addressExpr(base.memory) << ") + bt_word_delta_" << suffix << " * " << wordBytes << ");\n"
+                    << "        const auto bt_value_" << suffix << " = state.memory." << reader << "(bt_address_" << suffix << ");\n"
                     << "        if (!bt_value_" << suffix << ") return false;\n"
-                    << "        const std::uint32_t bt_mask_" << suffix << " = 1u << (static_cast<std::uint32_t>(bt_index_" << suffix << ") & 31u);\n"
+                    << "        const std::uint32_t bt_mask_" << suffix << " = 1u << (static_cast<std::uint32_t>(bt_index_" << suffix << ") & " << (width - 1) << "u);\n"
                     << "        state.flags.cf = (*bt_value_" << suffix << " & bt_mask_" << suffix << ") != 0;\n";
-                if (modifies) out << "        if (!state.memory.write32(bt_address_" << suffix << ", *bt_value_" << suffix << " " << transform << " bt_mask_" << suffix << ")) return false;\n";
+                if (modifies)
+                    out << "        if (!state.memory." << writer << "(bt_address_" << suffix
+                        << ", static_cast<std::uint" << width << "_t>(*bt_value_" << suffix
+                        << " " << transform << " bt_mask_" << suffix << "))) return false;\n";
             }
             return true;
         }
@@ -927,17 +1055,22 @@ bool emitInstruction(
 
         case ir::Opcode::SubtractWithBorrow: {
             if (!requireOperands(instruction, 2, error)) return false;
-            const unsigned width = widthOf(instruction.operands[0]);
-            if (width != 32) { error = "SBB currently requires 32-bit operands at 0x" + hexAddress(instruction.sourceAddress); return false; }
+                        const unsigned width = widthOf(instruction.operands[0]);
+            const std::string mask = maskLiteral(width);
+            const std::string sign = signLiteral(width);
             if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
             if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
-            out << "        const std::uint64_t wide_" << suffix << " = static_cast<std::uint64_t>(lhs_" << suffix << ") - rhs_" << suffix << " - (state.flags.cf ? 1u : 0u);\n"
-                << "        const std::uint32_t value_" << suffix << " = static_cast<std::uint32_t>(wide_" << suffix << ");\n"
-                << "        state.flags.cf = (wide_" << suffix << " >> 32u) != 0;\n"
+            out << "        const std::uint32_t borrow_" << suffix << " = state.flags.cf ? 1u : 0u;\n"
+                << "        const std::int64_t wide_" << suffix << " = static_cast<std::int64_t>(lhs_" << suffix
+                << ") - static_cast<std::int64_t>(rhs_" << suffix << ") - static_cast<std::int64_t>(borrow_" << suffix << ");\n"
+                << "        const std::uint32_t value_" << suffix << " = static_cast<std::uint32_t>(wide_" << suffix << ") & " << mask << ";\n"
+                << "        state.flags.cf = wide_" << suffix << " < 0;\n"
+                << "        state.flags.af = (lhs_" << suffix << " & 0x0fu) < ((rhs_" << suffix << " & 0x0fu) + borrow_" << suffix << ");\n"
                 << "        state.flags.zf = value_" << suffix << " == 0;\n"
-                << "        state.flags.sf = (value_" << suffix << " & 0x80000000u) != 0;\n"
+                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
                 << "        state.flags.of = (((lhs_" << suffix << " ^ rhs_" << suffix
-                << ") & (lhs_" << suffix << " ^ value_" << suffix << ")) & 0x80000000u) != 0;\n";
+                << ") & (lhs_" << suffix << " ^ value_" << suffix << ")) & " << sign << ") != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
             return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
         }
 
@@ -971,7 +1104,7 @@ bool emitInstruction(
 
         case ir::Opcode::PushFlags: {
             out << "        state.reg(pes17::ir::Register::ESP) -= 4u;\n"
-                << "        const std::uint32_t eflags_" << suffix << " = (state.flags.cf ? 1u : 0u) | (state.flags.pf ? 4u : 0u) | (state.flags.zf ? 64u : 0u) | (state.flags.sf ? 128u : 0u) | (state.flags.of ? 2048u : 0u) | (state.flags.df ? 1024u : 0u) | 2u;\n"
+                << "        const std::uint32_t eflags_" << suffix << " = (state.flags.cf ? 1u : 0u) | (state.flags.af ? 16u : 0u) | (state.flags.pf ? 4u : 0u) | (state.flags.zf ? 64u : 0u) | (state.flags.sf ? 128u : 0u) | (state.flags.of ? 2048u : 0u) | (state.flags.df ? 1024u : 0u) | 2u;\n"
                 << "        if (!state.memory.write32(state.reg(pes17::ir::Register::ESP), eflags_" << suffix << ")) return false;\n";
             return true;
         }
@@ -984,6 +1117,7 @@ bool emitInstruction(
                 << "        state.flags.pf = (eflags_" << suffix << " & 4u) != 0;\n"
                 << "        state.flags.zf = (eflags_" << suffix << " & 64u) != 0;\n"
                 << "        state.flags.sf = (eflags_" << suffix << " & 128u) != 0;\n"
+                << "        state.flags.af = (eflags_" << suffix << " & 16u) != 0;\n"
                 << "        state.flags.df = (eflags_" << suffix << " & 1024u) != 0;\n"
                 << "        state.flags.of = (eflags_" << suffix << " & 2048u) != 0;\n"
                 << "        state.reg(pes17::ir::Register::ESP) += 4u;\n";
@@ -1004,8 +1138,8 @@ bool emitInstruction(
             const auto& dst = instruction.operands[0];
             const auto& src = instruction.operands[1];
             const unsigned width = dst.width ? static_cast<unsigned>(dst.width) : static_cast<unsigned>(src.width);
-            if (width != 32 && width != 128) {
-                error = "MOVAPS/MOVSS requires 32 or 128-bit operands at 0x" + hexAddress(instruction.sourceAddress);
+            if (width != 32 && width != 64 && width != 128) {
+                error = "MOVAPS/MOVSS/MOVSD requires 32, 64 or 128-bit operands at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
             const unsigned lanes = width / 32;
@@ -1162,6 +1296,495 @@ bool emitInstruction(
             return true;
         }
 
+        case ir::Opcode::Decrement: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
+            const unsigned width = widthOf(instruction.operands[0]);
+            const std::string mask = maskLiteral(width);
+            const std::string sign = signLiteral(width);
+            out << "        const std::uint32_t value_" << suffix << " = (lhs_" << suffix
+                << " - 1u) & " << mask << ";\n"
+                << "        state.flags.af = (lhs_" << suffix << " & 0x0fu) == 0u;\n"
+                << "        state.flags.zf = value_" << suffix << " == 0;\n"
+                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
+                << "        state.flags.of = value_" << suffix << " == " << sign << ";\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
+            return emitWrite(out, instruction.operands[0], "value_" + suffix, error);
+        }
+
+        case ir::Opcode::SetCarry:
+            out << "        state.flags.cf = true;\n";
+            return true;
+
+        case ir::Opcode::ComplementCarry:
+            out << "        state.flags.cf = !state.flags.cf;\n";
+            return true;
+
+        case ir::Opcode::PushAll: {
+            out << "        state.reg(pes17::ir::Register::ESP) -= 32u;\n"
+                << "        const std::uint32_t pushal_base_" << suffix << " = state.reg(pes17::ir::Register::ESP);\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 0u, state.reg(pes17::ir::Register::EDI))) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 4u, state.reg(pes17::ir::Register::ESI))) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 8u, state.reg(pes17::ir::Register::EBP))) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 12u, pushal_base_" << suffix << " + 32u)) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 16u, state.reg(pes17::ir::Register::EBX))) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 20u, state.reg(pes17::ir::Register::EDX))) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 24u, state.reg(pes17::ir::Register::ECX))) return false;\n"
+                << "        if (!state.memory.write32(pushal_base_" << suffix << " + 28u, state.reg(pes17::ir::Register::EAX))) return false;\n";
+            return true;
+        }
+
+        case ir::Opcode::PopAll: {
+            out << "        const std::uint32_t popal_base_" << suffix << " = state.reg(pes17::ir::Register::ESP);\n"
+                << "        const auto popal_di_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 0u);\n"
+                << "        const auto popal_si_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 4u);\n"
+                << "        const auto popal_bp_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 8u);\n"
+                << "        const auto popal_bx_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 16u);\n"
+                << "        const auto popal_dx_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 20u);\n"
+                << "        const auto popal_cx_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 24u);\n"
+                << "        const auto popal_ax_" << suffix << " = state.memory.read32(popal_base_" << suffix << " + 28u);\n"
+                << "        if (!popal_di_" << suffix << " || !popal_si_" << suffix
+                << " || !popal_bp_" << suffix << " || !popal_bx_" << suffix
+                << " || !popal_dx_" << suffix << " || !popal_cx_" << suffix
+                << " || !popal_ax_" << suffix << ") return false;\n"
+                << "        state.reg(pes17::ir::Register::EDI) = *popal_di_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::ESI) = *popal_si_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::EBP) = *popal_bp_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::EBX) = *popal_bx_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::EDX) = *popal_dx_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::ECX) = *popal_cx_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::EAX) = *popal_ax_" << suffix << ";\n"
+                << "        state.reg(pes17::ir::Register::ESP) = popal_base_" << suffix << " + 32u;\n";
+            return true;
+        }
+
+        case ir::Opcode::RotateLeft:
+        case ir::Opcode::RotateRight:
+        case ir::Opcode::RotateLeftThroughCarry:
+        case ir::Opcode::RotateRightThroughCarry: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const unsigned width = widthOf(instruction.operands[0]);
+            if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
+            if (!emitRead(out, instruction.operands[1], "count_" + suffix, error)) return false;
+            const bool throughCarry =
+                instruction.opcode == ir::Opcode::RotateLeftThroughCarry ||
+                instruction.opcode == ir::Opcode::RotateRightThroughCarry;
+            const char* fn =
+                instruction.opcode == ir::Opcode::RotateLeft ? "rotateLeft" :
+                instruction.opcode == ir::Opcode::RotateRight ? "rotateRight" :
+                instruction.opcode == ir::Opcode::RotateLeftThroughCarry ? "rotateLeftThroughCarry" :
+                "rotateRightThroughCarry";
+            out << "        const std::uint32_t rotate_count_" << suffix << " = count_" << suffix << " & 0x1fu;\n"
+                << "        const auto rotate_" << suffix << " = pes17::execution::" << fn
+                << "(lhs_" << suffix << ", rotate_count_" << suffix;
+            if (throughCarry) out << ", state.flags.cf";
+            out << ", " << width << "u);\n"
+                << "        if (rotate_count_" << suffix << " != 0u) {\n"
+                << "            state.flags.cf = rotate_" << suffix << ".carry;\n"
+                << "            if (rotate_count_" << suffix << " == 1u) state.flags.of = rotate_" << suffix << ".overflow;\n"
+                << "        }\n";
+            return emitWrite(out, instruction.operands[0], "rotate_" + suffix + ".value", error);
+        }
+
+        case ir::Opcode::ShiftLeftDouble:
+        case ir::Opcode::ShiftRightDouble: {
+            if (!requireOperands(instruction, 3, error)) return false;
+            const unsigned width = widthOf(instruction.operands[0]);
+            if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
+            if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
+            if (!emitRead(out, instruction.operands[2], "count_" + suffix, error)) return false;
+            const char* fn = instruction.opcode == ir::Opcode::ShiftLeftDouble
+                ? "shiftLeftDouble" : "shiftRightDouble";
+            const std::string sign = signLiteral(width);
+            out << "        const std::uint32_t shift_count_" << suffix << " = count_" << suffix << " & 0x1fu;\n"
+                << "        const auto shifted_" << suffix << " = pes17::execution::" << fn
+                << "(lhs_" << suffix << ", rhs_" << suffix << ", shift_count_" << suffix
+                << ", " << width << "u);\n"
+                << "        if (shift_count_" << suffix << " != 0u) {\n"
+                << "            state.flags.cf = shifted_" << suffix << ".carry;\n"
+                << "            state.flags.zf = shifted_" << suffix << ".value == 0u;\n"
+                << "            state.flags.sf = (shifted_" << suffix << ".value & " << sign << ") != 0;\n"
+                << "            state.flags.pf = (__builtin_parity(shifted_" << suffix << ".value & 0xffu) == 0);\n"
+                << "            if (shift_count_" << suffix << " == 1u) state.flags.of = ((shifted_" << suffix
+                << ".value & " << sign << ") != 0) != state.flags.cf;\n"
+                << "        }\n";
+            return emitWrite(out, instruction.operands[0], "shifted_" + suffix + ".value", error);
+        }
+
+        case ir::Opcode::ExchangeAdd: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const unsigned width = widthOf(instruction.operands[0]);
+            if (!emitRead(out, instruction.operands[0], "lhs_" + suffix, error)) return false;
+            if (!emitRead(out, instruction.operands[1], "rhs_" + suffix, error)) return false;
+            const std::string mask = maskLiteral(width);
+            const std::string sign = signLiteral(width);
+            out << "        const std::uint32_t value_" << suffix << " = (lhs_" << suffix
+                << " + rhs_" << suffix << ") & " << mask << ";\n"
+                << "        const std::uint64_t wide_" << suffix << " = static_cast<std::uint64_t>(lhs_"
+                << suffix << ") + rhs_" << suffix << ";\n"
+                << "        state.flags.cf = wide_" << suffix << " > " << mask << ";\n"
+                << "        state.flags.af = ((lhs_" << suffix << " ^ rhs_" << suffix
+                << " ^ value_" << suffix << ") & 0x10u) != 0;\n"
+                << "        state.flags.of = ((~(lhs_" << suffix << " ^ rhs_" << suffix
+                << ") & (lhs_" << suffix << " ^ value_" << suffix << ")) & " << sign << ") != 0;\n"
+                << "        state.flags.zf = value_" << suffix << " == 0;\n"
+                << "        state.flags.sf = (value_" << suffix << " & " << sign << ") != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n";
+            if (!emitWrite(out, instruction.operands[0], "value_" + suffix, error)) return false;
+            return emitWrite(out, instruction.operands[1], "lhs_" + suffix, error);
+        }
+
+        case ir::Opcode::StringMove:
+        case ir::Opcode::StringStore: {
+            const std::string& mnemonic = instruction.originalMnemonic;
+            unsigned width = 4;
+            if (mnemonic.find("movsb") != std::string::npos || mnemonic.find("stosb") != std::string::npos) width = 1;
+            else if (mnemonic.find("movsw") != std::string::npos || mnemonic.find("stosw") != std::string::npos) width = 2;
+            const bool repeated = mnemonic.rfind("rep ", 0) == 0;
+            const char* reader = width == 1 ? "read8" : width == 2 ? "read16" : "read32";
+            const char* writer = width == 1 ? "write8" : width == 2 ? "write16" : "write32";
+            const char* valueType = width == 1 ? "uint8" : width == 2 ? "uint16" : "uint32";
+            const std::string step = "static_cast<std::uint32_t>(state.flags.df ? -" +
+                std::to_string(width) + " : " + std::to_string(width) + ")";
+            out << "        const std::uint32_t step_" << suffix << " = " << step << ";\n";
+            if (repeated)
+                out << "        while (state.reg(pes17::ir::Register::ECX) != 0u) {\n";
+            if (instruction.opcode == ir::Opcode::StringMove) {
+                out << "            const auto value_" << suffix << " = state.memory." << reader
+                    << "(state.reg(pes17::ir::Register::ESI));\n"
+                    << "            if (!value_" << suffix << ") return false;\n"
+                    << "            if (!state.memory." << writer << "(state.reg(pes17::ir::Register::EDI), static_cast<"
+                    << valueType << "_t>(*value_" << suffix << "))) return false;\n"
+                    << "            state.reg(pes17::ir::Register::ESI) += step_" << suffix << ";\n";
+            } else {
+                out << "            const std::uint32_t value_" << suffix
+                    << " = state.reg(pes17::ir::Register::EAX);\n"
+                    << "            if (!state.memory." << writer << "(state.reg(pes17::ir::Register::EDI), static_cast<"
+                    << valueType << "_t>(value_" << suffix << "))) return false;\n";
+            }
+            out << "            state.reg(pes17::ir::Register::EDI) += step_" << suffix << ";\n";
+            if (repeated) {
+                out << "            state.reg(pes17::ir::Register::ECX) -= 1u;\n"
+                    << "        }\n";
+            }
+            return true;
+        }
+
+        case ir::Opcode::ConvertWordToDword:
+            out << "        { const std::uint32_t eax_ = state.reg(pes17::ir::Register::EAX); "
+                << "state.reg(pes17::ir::Register::EAX) = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(eax_ & 0xffffu))); }\n";
+            return true;
+
+        case ir::Opcode::ConvertDwordToQword:
+            out << "        state.reg(pes17::ir::Register::EDX) = (state.reg(pes17::ir::Register::EAX) & 0x80000000u) != 0 ? 0xffffffffu : 0u;\n";
+            return true;
+
+        case ir::Opcode::NoOperation:
+        case ir::Opcode::Breakpoint:
+            return true;
+
+        case ir::Opcode::TranslateByte:
+            out << "        const auto xlat_" << suffix
+                << " = state.memory.read8(state.reg(pes17::ir::Register::EBX) + (state.reg(pes17::ir::Register::EAX) & 0xffu));\n"
+                << "        if (!xlat_" << suffix << ") return false;\n"
+                << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffffff00u) | *xlat_" << suffix << ";\n";
+            return true;
+
+        case ir::Opcode::DecimalAdjustAfterAddition: {
+            out << "        const auto daa_" << suffix << " = pes17::execution::decimalAdjustAfterAddition(state.reg(pes17::ir::Register::EAX) & 0xffu, state.flags.cf, state.flags.af);\n"
+                << "        const std::uint32_t daa_value_" << suffix << " = (state.reg(pes17::ir::Register::EAX) & 0xffffff00u) | daa_" << suffix << ".value;\n"
+                << "        state.reg(pes17::ir::Register::EAX) = daa_value_" << suffix << ";\n"
+                << "        state.flags.cf = daa_" << suffix << ".carry;\n"
+                << "        state.flags.af = daa_" << suffix << ".aux;\n"
+                << "        state.flags.zf = (daa_value_" << suffix << " & 0xffu) == 0u;\n"
+                << "        state.flags.sf = (daa_value_" << suffix << " & 0x80u) != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(daa_value_" << suffix << " & 0xffu) == 0);\n";
+            return true;
+        }
+
+        case ir::Opcode::FpuStatusWordStore: {
+            if (instruction.operands.empty()) return true;
+            return emitWrite(out, instruction.operands[0],
+                "static_cast<std::uint32_t>(state.fpuStatus)", error);
+        }
+
+        case ir::Opcode::FpuCompare: {
+            ir::Operand src;
+            if (instruction.operands.empty()) {
+                src.kind = ir::OperandKind::FpuRegister;
+                src.fpuIndex = 1;
+                src.width = 0;
+            } else {
+                src = instruction.operands[0];
+            }
+            if (instruction.operands.size() >= 2) src = instruction.operands[1];
+            if (!emitFpuRead(out, src, "fpu_cmp_" + suffix, error)) return false;
+            const std::string& mnemonic = instruction.originalMnemonic;
+            out << "        const long double fpu_cmp_lhs_" << suffix << " = state.fpu(0);\n"
+                << "        state.fpuStatus = static_cast<std::uint16_t>(state.fpuStatus & ~0x4500u);\n"
+                << "        if (std::isnan(fpu_cmp_lhs_" << suffix << ") || std::isnan(fpu_cmp_" << suffix << ")) state.fpuStatus = static_cast<std::uint16_t>(state.fpuStatus | 0x4500u);\n"
+                << "        else if (fpu_cmp_lhs_" << suffix << " < fpu_cmp_" << suffix << ") state.fpuStatus = static_cast<std::uint16_t>(state.fpuStatus | 0x0100u);\n"
+                << "        else if (fpu_cmp_lhs_" << suffix << " == fpu_cmp_" << suffix << ") state.fpuStatus = static_cast<std::uint16_t>(state.fpuStatus | 0x4000u);\n";
+            if (mnemonic == "fucompp" || mnemonic == "fcompp")
+                out << "        state.popFpu(); state.popFpu();\n";
+            else if (!mnemonic.empty() && mnemonic.back() == 'p')
+                out << "        state.popFpu();\n";
+            return true;
+        }
+
+        case ir::Opcode::ReadTimestampCounter:
+            out << "        state.timestampCounter += 1u;\n"
+                << "        state.reg(pes17::ir::Register::EAX) = static_cast<std::uint32_t>(state.timestampCounter);\n"
+                << "        state.reg(pes17::ir::Register::EDX) = static_cast<std::uint32_t>(state.timestampCounter >> 32u);\n";
+            return true;
+
+        case ir::Opcode::LoadFlagsFromAh: {
+            out << "        const std::uint32_t sahf_" << suffix << " = (state.reg(pes17::ir::Register::EAX) >> 8u) & 0xffu;\n"
+                << "        state.flags.sf = (sahf_" << suffix << " & 0x80u) != 0;\n"
+                << "        state.flags.zf = (sahf_" << suffix << " & 0x40u) != 0;\n"
+                << "        state.flags.af = (sahf_" << suffix << " & 0x10u) != 0;\n"
+                << "        state.flags.pf = (sahf_" << suffix << " & 0x04u) != 0;\n"
+                << "        state.flags.cf = (sahf_" << suffix << " & 0x01u) != 0;\n";
+            return true;
+        }
+
+        case ir::Opcode::StoreAhFromFlags: {
+            out << "        const std::uint32_t lahf_" << suffix
+                << " = (state.flags.sf ? 0x80u : 0u) | (state.flags.zf ? 0x40u : 0u) | (state.flags.af ? 0x10u : 0u) | (state.flags.pf ? 0x04u : 0u) | 0x02u | (state.flags.cf ? 0x01u : 0u);\n"
+                << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff00ffu) | (lahf_" << suffix << " << 8u);\n";
+            return true;
+        }
+
+        case ir::Opcode::SetDirection:
+            out << "        state.flags.df = true;\n";
+            return true;
+
+        case ir::Opcode::DecimalAdjustAfterSubtraction: {
+            out << "        const auto das_" << suffix << " = pes17::execution::decimalAdjustAfterSubtraction(state.reg(pes17::ir::Register::EAX) & 0xffu, state.flags.cf, state.flags.af);\n"
+                << "        const std::uint32_t das_value_" << suffix << " = (state.reg(pes17::ir::Register::EAX) & 0xffffff00u) | das_" << suffix << ".value;\n"
+                << "        state.reg(pes17::ir::Register::EAX) = das_value_" << suffix << ";\n"
+                << "        state.flags.cf = das_" << suffix << ".carry;\n"
+                << "        state.flags.af = das_" << suffix << ".aux;\n"
+                << "        state.flags.zf = (das_value_" << suffix << " & 0xffu) == 0u;\n"
+                << "        state.flags.sf = (das_value_" << suffix << " & 0x80u) != 0;\n"
+                << "        state.flags.pf = (__builtin_parity(das_value_" << suffix << " & 0xffu) == 0);\n";
+            return true;
+        }
+
+        case ir::Opcode::AsciiAdjustAfterAddition:
+        case ir::Opcode::AsciiAdjustAfterSubtraction: {
+            const bool subtract = instruction.opcode == ir::Opcode::AsciiAdjustAfterSubtraction;
+            out << "        {\n"
+                << "            const std::uint32_t eax_" << suffix << " = state.reg(pes17::ir::Register::EAX);\n"
+                << "            std::uint32_t al_" << suffix << " = eax_" << suffix << " & 0xffu;\n"
+                << "            std::uint32_t ah_" << suffix << " = (eax_" << suffix << " >> 8u) & 0xffu;\n"
+                << "            if (state.flags.af || (al_" << suffix << " & 0x0fu) > 9u) {\n"
+                << "                al_" << suffix << (subtract ? " -= 6u;" : " += 6u;")
+                << " ah_" << suffix << (subtract ? " = (ah_" : " = (ah_") << suffix
+                << (subtract ? " - 1u) & 0xffu;" : " + 1u) & 0xffu;")
+                << " state.flags.af = true; state.flags.cf = true;\n"
+                << "            } else { state.flags.af = false; state.flags.cf = false; }\n"
+                << "            al_" << suffix << " &= 0x0fu;\n"
+                << "            state.reg(pes17::ir::Register::EAX) = (eax_" << suffix << " & 0xffff0000u) | (ah_" << suffix << " << 8u) | al_" << suffix << ";\n"
+                << "        }\n";
+            return true;
+        }
+
+        case ir::Opcode::AsciiAdjustForMultiply:
+        case ir::Opcode::AsciiAdjustForDivision: {
+            unsigned base = 10;
+            if (!instruction.operands.empty() &&
+                instruction.operands[0].kind == ir::OperandKind::Immediate)
+                base = static_cast<unsigned>(instruction.operands[0].immediate & 0xff);
+            if (base == 0) {
+                error = "ASCII adjust with zero base at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            if (instruction.opcode == ir::Opcode::AsciiAdjustForMultiply) {
+                out << "        {\n"
+                    << "            const std::uint32_t eax_" << suffix << " = state.reg(pes17::ir::Register::EAX);\n"
+                    << "            const std::uint32_t al_" << suffix << " = eax_" << suffix << " & 0xffu;\n"
+                    << "            const std::uint32_t ah_" << suffix << " = al_" << suffix << " / " << base << "u;\n"
+                    << "            const std::uint32_t remainder_" << suffix << " = al_" << suffix << " % " << base << "u;\n"
+                    << "            state.reg(pes17::ir::Register::EAX) = (eax_" << suffix << " & 0xffff0000u) | ((ah_" << suffix << " & 0xffu) << 8u) | remainder_" << suffix << ";\n"
+                    << "            state.flags.zf = remainder_" << suffix << " == 0u;\n"
+                    << "            state.flags.sf = (remainder_" << suffix << " & 0x80u) != 0;\n"
+                    << "            state.flags.pf = (__builtin_parity(remainder_" << suffix << " & 0xffu) == 0);\n"
+                    << "        }\n";
+            } else {
+                out << "        {\n"
+                    << "            const std::uint32_t eax_" << suffix << " = state.reg(pes17::ir::Register::EAX);\n"
+                    << "            const std::uint32_t al_" << suffix << " = (eax_" << suffix << " & 0xffu);\n"
+                    << "            const std::uint32_t ah_" << suffix << " = (eax_" << suffix << " >> 8u) & 0xffu;\n"
+                    << "            const std::uint32_t value_" << suffix << " = (al_" << suffix << " + ah_" << suffix << " * " << base << "u) & 0xffu;\n"
+                    << "            state.reg(pes17::ir::Register::EAX) = (eax_" << suffix << " & 0xffff0000u) | value_" << suffix << ";\n"
+                    << "            state.flags.zf = value_" << suffix << " == 0u;\n"
+                    << "            state.flags.sf = (value_" << suffix << " & 0x80u) != 0;\n"
+                    << "            state.flags.pf = (__builtin_parity(value_" << suffix << " & 0xffu) == 0);\n"
+                    << "        }\n";
+            }
+            return true;
+        }
+
+        case ir::Opcode::Divide:
+        case ir::Opcode::DivideSigned: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            const auto& src = instruction.operands[0];
+            if (widthOf(src) != 32) {
+                error = "DIV/IDIV currently requires a 32-bit operand at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            if (!emitRead(out, src, "divisor_" + suffix, error)) return false;
+            out << "        if (divisor_" << suffix << " == 0u) return false;\n"
+                << "        const std::uint64_t dividend_" << suffix
+                << " = (static_cast<std::uint64_t>(state.reg(pes17::ir::Register::EDX)) << 32u) | state.reg(pes17::ir::Register::EAX);\n";
+            if (instruction.opcode == ir::Opcode::DivideSigned) {
+                out << "        const std::int64_t signed_dividend_" << suffix << " = static_cast<std::int64_t>(dividend_" << suffix << ");\n"
+                    << "        const std::int64_t signed_divisor_" << suffix << " = static_cast<std::int64_t>(static_cast<std::int32_t>(divisor_" << suffix << "));\n"
+                    << "        const std::int64_t quotient_" << suffix << " = signed_dividend_" << suffix << " / signed_divisor_" << suffix << ";\n"
+                    << "        if (quotient_" << suffix << " > 2147483647LL || quotient_" << suffix << " < (-2147483647LL - 1LL)) return false;\n"
+                    << "        state.reg(pes17::ir::Register::EAX) = static_cast<std::uint32_t>(quotient_" << suffix << ");\n"
+                    << "        state.reg(pes17::ir::Register::EDX) = static_cast<std::uint32_t>(signed_dividend_" << suffix << " % signed_divisor_" << suffix << ");\n";
+            } else {
+                out << "        const std::uint64_t quotient_" << suffix << " = dividend_" << suffix << " / divisor_" << suffix << ";\n"
+                    << "        if (quotient_" << suffix << " > 0xffffffffull) return false;\n"
+                    << "        state.reg(pes17::ir::Register::EAX) = static_cast<std::uint32_t>(quotient_" << suffix << ");\n"
+                    << "        state.reg(pes17::ir::Register::EDX) = static_cast<std::uint32_t>(dividend_" << suffix << " % divisor_" << suffix << ");\n";
+            }
+            return true;
+        }
+
+        case ir::Opcode::AdjustRequestedPrivilegeLevel: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            if (instruction.operands[0].width != 16 || instruction.operands[1].width != 16) {
+                error = "ARPL requires 16-bit operands at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            if (!emitRead(out, instruction.operands[0], "arpl_dst_" + suffix, error)) return false;
+            if (!emitRead(out, instruction.operands[1], "arpl_src_" + suffix, error)) return false;
+            out << "        if ((arpl_dst_" << suffix << " & 3u) < (arpl_src_" << suffix << " & 3u)) {\n"
+                << "            state.flags.zf = true;\n";
+            if (!emitWrite(out, instruction.operands[0],
+                    "((arpl_dst_" + suffix + " & ~3u) | (arpl_src_" + suffix + " & 3u))", error))
+                return false;
+            out << "        } else state.flags.zf = false;\n";
+            return true;
+        }
+
+        case ir::Opcode::Loop:
+        case ir::Opcode::LoopIfEqual:
+        case ir::Opcode::LoopIfNotEqual:
+        case ir::Opcode::JumpIfEcxZero: {
+            if (!instruction.hasTarget) {
+                error = "LOOP/JECXZ without target at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            std::uint64_t fallthrough = 0;
+            for (const auto successor : block.successors)
+                if (successor != instruction.target) { fallthrough = successor; break; }
+            if (!fallthrough) {
+                error = "LOOP/JECXZ has no fallthrough at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            if (instruction.opcode == ir::Opcode::JumpIfEcxZero) {
+                out << "        if (state.reg(pes17::ir::Register::ECX) == 0u) goto "
+                    << blockLabel(instruction.target) << ";\n";
+            } else {
+                out << "        state.reg(pes17::ir::Register::ECX) -= 1u;\n"
+                    << "        if (state.reg(pes17::ir::Register::ECX) != 0u";
+                if (instruction.opcode == ir::Opcode::LoopIfEqual) out << " && state.flags.zf";
+                else if (instruction.opcode == ir::Opcode::LoopIfNotEqual) out << " && !state.flags.zf";
+                out << ") goto " << blockLabel(instruction.target) << ";\n";
+            }
+            out << "        goto " << blockLabel(fallthrough) << ";\n";
+            return true;
+        }
+
+        case ir::Opcode::FpuControlWordStore: {
+            if (instruction.operands.empty()) return true;
+            return emitWrite(out, instruction.operands[0],
+                "static_cast<std::uint32_t>(state.fpuControl)", error);
+        }
+
+        case ir::Opcode::FpuControlWordLoad: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            if (!emitRead(out, instruction.operands[0], "fldcw_" + suffix, error)) return false;
+            out << "        state.fpuControl = static_cast<std::uint16_t>(fldcw_" << suffix << " & 0xffffu);\n";
+            return true;
+        }
+
+        case ir::Opcode::StringLoad: {
+            const std::string& mnemonic = instruction.originalMnemonic;
+            unsigned width = 4;
+            if (mnemonic.find("lodsb") != std::string::npos) width = 1;
+            else if (mnemonic.find("lodsw") != std::string::npos) width = 2;
+            const bool repeated = mnemonic.rfind("rep", 0) == 0;
+            const char* reader = width == 1 ? "read8" : width == 2 ? "read16" : "read32";
+            const std::string step = "static_cast<std::uint32_t>(state.flags.df ? -" +
+                std::to_string(width) + " : " + std::to_string(width) + ")";
+            const std::string mask = width == 1 ? "0xffu" : width == 2 ? "0xffffu" : "0xffffffffu";
+            out << "        const std::uint32_t step_" << suffix << " = " << step << ";\n";
+            if (repeated) out << "        while (state.reg(pes17::ir::Register::ECX) != 0u) {\n";
+            out << "            const auto value_" << suffix << " = state.memory." << reader
+                << "(state.reg(pes17::ir::Register::ESI));\n"
+                << "            if (!value_" << suffix << ") return false;\n"
+                << "            state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & ~"
+                << mask << ") | (static_cast<std::uint32_t>(*value_" << suffix << ") & " << mask << ");\n"
+                << "            state.reg(pes17::ir::Register::ESI) += step_" << suffix << ";\n";
+            if (repeated) {
+                out << "            state.reg(pes17::ir::Register::ECX) -= 1u;\n"
+                    << "        }\n";
+            }
+            return true;
+        }
+
+        case ir::Opcode::StringCompare: {
+            const std::string& mnemonic = instruction.originalMnemonic;
+            unsigned width = 4;
+            if (mnemonic.find("scasb") != std::string::npos || mnemonic.find("cmpsb") != std::string::npos) width = 1;
+            else if (mnemonic.find("scasw") != std::string::npos || mnemonic.find("cmpsw") != std::string::npos) width = 2;
+            const bool repeated = mnemonic.rfind("rep", 0) == 0;
+            const bool repeatWhileNotEqual = mnemonic.rfind("repne", 0) == 0;
+            const char* reader = width == 1 ? "read8" : width == 2 ? "read16" : "read32";
+            const std::string step = "static_cast<std::uint32_t>(state.flags.df ? -" +
+                std::to_string(width) + " : " + std::to_string(width) + ")";
+            const std::string mask = maskLiteral(width);
+            const std::string sign = signLiteral(width);
+            const bool comparesMemory = mnemonic.find("cmps") != std::string::npos;
+            const std::string lhsExpression = comparesMemory
+                ? "static_cast<std::uint32_t>(*source_" + suffix + ") & " + mask
+                : "state.reg(pes17::ir::Register::EAX) & " + mask;
+            out << "        const std::uint32_t step_" << suffix << " = " << step << ";\n";
+            if (repeated) out << "        while (state.reg(pes17::ir::Register::ECX) != 0u) {\n";
+            if (comparesMemory)
+                out << "            const auto source_" << suffix << " = state.memory." << reader
+                    << "(state.reg(pes17::ir::Register::ESI));\n"
+                    << "            if (!source_" << suffix << ") return false;\n";
+            out << "            const auto value_" << suffix << " = state.memory." << reader
+                << "(state.reg(pes17::ir::Register::EDI));\n"
+                << "            if (!value_" << suffix << ") return false;\n"
+                << "            const std::uint32_t lhs_" << suffix << " = " << lhsExpression << ";\n"
+                << "            const std::uint32_t rhs_" << suffix << " = static_cast<std::uint32_t>(*value_" << suffix << ") & " << mask << ";\n"
+                << "            const std::uint32_t diff_" << suffix << " = (lhs_" << suffix << " - rhs_" << suffix << ") & " << mask << ";\n"
+                << "            state.flags.cf = lhs_" << suffix << " < rhs_" << suffix << ";\n"
+                << "            state.flags.af = ((lhs_" << suffix << " ^ rhs_" << suffix << " ^ diff_" << suffix << ") & 0x10u) != 0;\n"
+                << "            state.flags.of = (((lhs_" << suffix << " ^ rhs_" << suffix << ") & (lhs_" << suffix << " ^ diff_" << suffix << ")) & " << sign << ") != 0;\n"
+                << "            state.flags.zf = diff_" << suffix << " == 0u;\n"
+                << "            state.flags.sf = (diff_" << suffix << " & " << sign << ") != 0;\n"
+                << "            state.flags.pf = (__builtin_parity(diff_" << suffix << " & 0xffu) == 0);\n"
+                << "            state.reg(pes17::ir::Register::EDI) += step_" << suffix << ";\n";
+            if (comparesMemory)
+                out << "            state.reg(pes17::ir::Register::ESI) += step_" << suffix << ";\n";
+            if (repeated) {
+                out << "            state.reg(pes17::ir::Register::ECX) -= 1u;\n"
+                    << "            if (state.reg(pes17::ir::Register::ECX) == 0u) break;\n"
+                    << "            if (state.flags.zf == "
+                    << (repeatWhileNotEqual ? "true" : "false") << ") break;\n"
+                    << "        }\n";
+            }
+            return true;
+        }
+
         case ir::Opcode::Unsupported:
         default:
             error = "Unsupported opcode " + std::string(ir::opcodeName(instruction.opcode)) +
@@ -1193,6 +1816,7 @@ GeneratedCode CppGenerator::generate(
         << "#include <bit>\n"
         << "#include <utility>\n"
         << "#include \"runtime/execution/machine_state.h\"\n"
+        << "#include \"runtime/execution/alu_helpers.h\"\n"
         << "#include \"runtime/execution/function_registry.h\"\n"
         << "#include \"runtime/win32/win32_bridge.h\"\n\n"
         << "bool " << functionName
@@ -1222,6 +1846,13 @@ GeneratedCode CppGenerator::generate(
             last.opcode == ir::Opcode::BranchIfOverflow ||
             last.opcode == ir::Opcode::BranchIfNotOverflow ||
             last.opcode == ir::Opcode::BranchIfSign ||
+            last.opcode == ir::Opcode::BranchIfNotSign ||
+            last.opcode == ir::Opcode::BranchIfParity ||
+            last.opcode == ir::Opcode::BranchIfNotParity ||
+            last.opcode == ir::Opcode::Loop ||
+            last.opcode == ir::Opcode::LoopIfEqual ||
+            last.opcode == ir::Opcode::LoopIfNotEqual ||
+            last.opcode == ir::Opcode::JumpIfEcxZero ||
             last.opcode == ir::Opcode::Return ||
             last.opcode == ir::Opcode::CallDirect ||
             last.opcode == ir::Opcode::CallIndirect;

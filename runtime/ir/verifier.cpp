@@ -1,5 +1,9 @@
 #include "verifier.h"
 
+#include <cstdint>
+#include <map>
+#include <vector>
+
 namespace pes17::ir {
 
 namespace {
@@ -8,15 +12,62 @@ bool hasFlag(std::uint8_t mask, Flag flag) {
     return (mask & static_cast<std::uint8_t>(flag)) != 0;
 }
 
+bool blockProducesZf(const Block& block) {
+    for (const auto& instruction : block.instructions)
+        if (hasFlag(instruction.flagsWritten, Flag::ZF)) return true;
+    return false;
 }
+
+} // namespace
 
 VerificationResult Verifier::verify(
     const Function& function) const {
 
     VerificationResult result;
 
-    for (const auto& block : function.blocks) {
-        bool zfAvailable = false;
+    const std::size_t count = function.blocks.size();
+
+    std::map<std::uint64_t, std::size_t> indexByAddress;
+    for (std::size_t i = 0; i < count; ++i)
+        indexByAddress[function.blocks[i].start] = i;
+
+    std::vector<std::vector<std::size_t>> predecessors(count);
+    for (std::size_t i = 0; i < count; ++i)
+        for (const auto successor : function.blocks[i].successors) {
+            const auto found = indexByAddress.find(successor);
+            if (found != indexByAddress.end())
+                predecessors[found->second].push_back(i);
+        }
+
+    // ZF may reach a block through a predecessor, not only from an earlier
+    // instruction of the same block. Compute the greatest fixed point of
+    // "ZF is available on entry" over the CFG.
+    std::vector<bool> zfOnEntry(count, true);
+    std::vector<bool> producesZf(count, false);
+    for (std::size_t i = 0; i < count; ++i) {
+        producesZf[i] = blockProducesZf(function.blocks[i]);
+        if (function.blocks[i].start == function.entry || predecessors[i].empty())
+            zfOnEntry[i] = false;
+    }
+
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (function.blocks[i].start == function.entry) continue;
+            bool available = !predecessors[i].empty();
+            for (const auto predecessor : predecessors[i])
+                if (!zfOnEntry[predecessor] && !producesZf[predecessor])
+                    available = false;
+            if (available != zfOnEntry[i]) {
+                zfOnEntry[i] = available;
+                changed = true;
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& block = function.blocks[i];
+        bool zfAvailable = zfOnEntry[i];
 
         for (const auto& instruction : block.instructions) {
 
@@ -76,4 +127,4 @@ VerificationResult Verifier::verify(
     return result;
 }
 
-}
+} // namespace pes17::ir

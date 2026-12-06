@@ -21,6 +21,10 @@ Register mapRegister(std::uint32_t reg) {
         case X86_REG_BL: case X86_REG_BH: case X86_REG_BX: return Register::EBX;
         case X86_REG_CL: case X86_REG_CH: case X86_REG_CX: return Register::ECX;
         case X86_REG_DL: case X86_REG_DH: case X86_REG_DX: return Register::EDX;
+        case X86_REG_SI: return Register::ESI;
+        case X86_REG_DI: return Register::EDI;
+        case X86_REG_SP: return Register::ESP;
+        case X86_REG_BP: return Register::EBP;
 
         case X86_REG_XMM0: return Register::XMM0;
         case X86_REG_XMM1: return Register::XMM1;
@@ -94,13 +98,86 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
     }
 
     auto setMathFlags = [&]() {
-        result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF);
+        result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF) | static_cast<std::uint8_t>(Flag::PF);
     };
+    auto setIncrementFlags = [&]() {
+        result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::OF) | static_cast<std::uint8_t>(Flag::PF);
+    };
+    auto setRotateFlags = [&]() {
+        result.flagsWritten = static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::OF);
+    };
+
+    // String instructions: the element width comes from the mnemonic, the
+    // ESI/EDI operands are implicit, and a REP prefix is part of the mnemonic.
+    {
+        using OpKind = x86::DecodedInstruction::Operand::Kind;
+        bool allMemory = !source.decodedOperands.empty();
+        for (const auto& op : source.decodedOperands)
+            if (op.kind != OpKind::Memory) allMemory = false;
+
+        switch (source.instructionId) {
+            case X86_INS_MOVSB:
+            case X86_INS_MOVSW:
+            case X86_INS_MOVSQ:
+            case X86_INS_MOVSD:
+                if (allMemory) { result.opcode = Opcode::StringMove; return result; }
+                break;
+            case X86_INS_STOSB:
+            case X86_INS_STOSW:
+            case X86_INS_STOSD:
+                result.opcode = Opcode::StringStore; return result;
+            case X86_INS_LODSB:
+            case X86_INS_LODSW:
+            case X86_INS_LODSD:
+                result.opcode = Opcode::StringLoad; return result;
+            case X86_INS_SCASB:
+            case X86_INS_SCASW:
+            case X86_INS_SCASD:
+                result.opcode = Opcode::StringCompare;
+                result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) |
+                    static_cast<std::uint8_t>(Flag::CF) |
+                    static_cast<std::uint8_t>(Flag::SF) |
+                    static_cast<std::uint8_t>(Flag::OF);
+                return result;
+            case X86_INS_CMPSB:
+            case X86_INS_CMPSW:
+            case X86_INS_CMPSD:
+                if (!allMemory) break;
+                result.opcode = Opcode::StringCompare;
+                result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) |
+                    static_cast<std::uint8_t>(Flag::CF) |
+                    static_cast<std::uint8_t>(Flag::SF) |
+                    static_cast<std::uint8_t>(Flag::OF);
+                return result;
+            default: break;
+        }
+    }
+
+    // Every SETcc form shares one IR opcode; the codegen resolves the condition
+    // from the mnemonic.
+    if (source.mnemonic.rfind("set", 0) == 0) {
+        result.opcode = Opcode::SetCondition;
+        result.flagsRead = static_cast<std::uint8_t>(Flag::ZF) |
+            static_cast<std::uint8_t>(Flag::CF) |
+            static_cast<std::uint8_t>(Flag::SF) |
+            static_cast<std::uint8_t>(Flag::OF) |
+            static_cast<std::uint8_t>(Flag::PF);
+        return result;
+    }
 
     switch (source.instructionId) {
         case X86_INS_PUSH: result.opcode = Opcode::Push; break;
         case X86_INS_POP: result.opcode = Opcode::Pop; break;
-        case X86_INS_MOV:
+        case X86_INS_MOV: {
+            // Segment-register moves only matter in segmented 16-bit code; the
+            // Win32 flat model treats them as no-ops.
+            bool segmentOperand = false;
+            for (const auto& op : source.decodedOperands)
+                if (op.kind == x86::DecodedInstruction::Operand::Kind::Register &&
+                    (op.reg == X86_REG_CS || op.reg == X86_REG_DS || op.reg == X86_REG_ES ||
+                     op.reg == X86_REG_SS || op.reg == X86_REG_FS || op.reg == X86_REG_GS))
+                    segmentOperand = true;
+            if (segmentOperand) { result.opcode = Opcode::NoOperation; break; }
             if (result.operands.size() >= 2) {
                 const auto dstKind = result.operands[0].kind;
                 const auto srcKind = result.operands[1].kind;
@@ -109,6 +186,7 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
                 else result.opcode = Opcode::Move;
             } else result.opcode = Opcode::Move;
             break;
+        }
         case X86_INS_LEA: result.opcode = Opcode::Address; break;
         case X86_INS_ADD: result.opcode = Opcode::Add; setMathFlags(); break;
         case X86_INS_SUB: result.opcode = Opcode::Subtract; setMathFlags(); break;
@@ -120,9 +198,11 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_RET:
         case X86_INS_RETF: result.opcode = Opcode::Return; break;
         
-        case X86_INS_INC: result.opcode = Opcode::Increment; setMathFlags(); break;
+        case X86_INS_INC: result.opcode = Opcode::Increment; setIncrementFlags(); break;
+        case X86_INS_DEC: result.opcode = Opcode::Decrement; setIncrementFlags(); break;
         case X86_INS_XOR: result.opcode = Opcode::Xor; setMathFlags(); break;
-        case X86_INS_SHL: result.opcode = Opcode::ShiftLeft; setMathFlags(); break;
+        case X86_INS_SHL:
+        case X86_INS_SAL: result.opcode = Opcode::ShiftLeft; setMathFlags(); break;
         case X86_INS_TEST: result.opcode = Opcode::Test; setMathFlags(); break;
         case X86_INS_MOVZX: result.opcode = Opcode::MoveZeroExtend; break;
         case X86_INS_JA: result.opcode = Opcode::BranchIfAbove; break;
@@ -136,6 +216,9 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_JO: result.opcode = Opcode::BranchIfOverflow; result.flagsRead = static_cast<std::uint8_t>(Flag::OF); break;
         case X86_INS_JNO: result.opcode = Opcode::BranchIfNotOverflow; result.flagsRead = static_cast<std::uint8_t>(Flag::OF); break;
         case X86_INS_JS: result.opcode = Opcode::BranchIfSign; result.flagsRead = static_cast<std::uint8_t>(Flag::SF); break;
+        case X86_INS_JNS: result.opcode = Opcode::BranchIfNotSign; result.flagsRead = static_cast<std::uint8_t>(Flag::SF); break;
+        case X86_INS_JP: result.opcode = Opcode::BranchIfParity; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
+        case X86_INS_JNP: result.opcode = Opcode::BranchIfNotParity; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
         case X86_INS_SETE: result.opcode = Opcode::SetIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
         case X86_INS_SBB: result.opcode = Opcode::SubtractWithBorrow; setMathFlags(); break;
         case X86_INS_ADC: result.opcode = Opcode::AddWithCarry; setMathFlags(); break;
@@ -149,6 +232,82 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_CBW: result.opcode = Opcode::ConvertByteToWord; break;
         case X86_INS_CLC: result.opcode = Opcode::ClearCarry; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
         case X86_INS_CLD: result.opcode = Opcode::ClearDirection; result.flagsWritten = static_cast<std::uint8_t>(Flag::DF); break;
+        case X86_INS_STD: result.opcode = Opcode::SetDirection; result.flagsWritten = static_cast<std::uint8_t>(Flag::DF); break;
+        case X86_INS_DAS: result.opcode = Opcode::DecimalAdjustAfterSubtraction;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::PF);
+            break;
+        case X86_INS_AAA: result.opcode = Opcode::AsciiAdjustAfterAddition;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::AF) | static_cast<std::uint8_t>(Flag::CF);
+            break;
+        case X86_INS_AAS: result.opcode = Opcode::AsciiAdjustAfterSubtraction;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::AF) | static_cast<std::uint8_t>(Flag::CF);
+            break;
+        case X86_INS_AAM: result.opcode = Opcode::AsciiAdjustForMultiply;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::PF);
+            break;
+        case X86_INS_AAD: result.opcode = Opcode::AsciiAdjustForDivision;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::PF);
+            break;
+        case X86_INS_DIV: result.opcode = Opcode::Divide; break;
+        case X86_INS_IDIV: result.opcode = Opcode::DivideSigned; break;
+        case X86_INS_ARPL: result.opcode = Opcode::AdjustRequestedPrivilegeLevel; result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_IN:
+        case X86_INS_OUT: result.opcode = Opcode::NoOperation; break;
+        case X86_INS_LOOP: result.opcode = Opcode::Loop; break;
+        case X86_INS_LOOPE: result.opcode = Opcode::LoopIfEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_LOOPNE: result.opcode = Opcode::LoopIfNotEqual; result.flagsRead = static_cast<std::uint8_t>(Flag::ZF); break;
+        case X86_INS_JECXZ: result.opcode = Opcode::JumpIfEcxZero; break;
+        case X86_INS_FABS: result.opcode = Opcode::FpuAbs; break;
+        case X86_INS_FNSTCW: result.opcode = Opcode::FpuControlWordStore; break;
+        case X86_INS_FLDCW: result.opcode = Opcode::FpuControlWordLoad; break;
+        case X86_INS_FIADD: result.opcode = Opcode::AddFpu; break;
+        case X86_INS_FIMUL: result.opcode = Opcode::MulFpu; break;
+        case X86_INS_FIDIV: result.opcode = Opcode::DivFpu; break;
+        case X86_INS_FIDIVR: result.opcode = Opcode::DivReverseFpu; break;
+        case X86_INS_FISUB: result.opcode = Opcode::SubFpu; break;
+        case X86_INS_FISUBR: result.opcode = Opcode::SubReverseFpu; break;
+        case X86_INS_STC: result.opcode = Opcode::SetCarry; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_CMC: result.opcode = Opcode::ComplementCarry; result.flagsWritten = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_PUSHAL: result.opcode = Opcode::PushAll; break;
+        case X86_INS_POPAL: result.opcode = Opcode::PopAll; break;
+        case X86_INS_NOP: result.opcode = Opcode::NoOperation; break;
+        case X86_INS_INT3: result.opcode = Opcode::Breakpoint; break;
+        case X86_INS_DAA: result.opcode = Opcode::DecimalAdjustAfterAddition;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) | static_cast<std::uint8_t>(Flag::CF) | static_cast<std::uint8_t>(Flag::SF) | static_cast<std::uint8_t>(Flag::PF);
+            break;
+        case X86_INS_SAHF:
+            result.opcode = Opcode::LoadFlagsFromAh;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) |
+                static_cast<std::uint8_t>(Flag::CF) |
+                static_cast<std::uint8_t>(Flag::SF) |
+                static_cast<std::uint8_t>(Flag::OF) |
+                static_cast<std::uint8_t>(Flag::PF) |
+                static_cast<std::uint8_t>(Flag::AF);
+            break;
+        case X86_INS_LAHF: result.opcode = Opcode::StoreAhFromFlags; break;
+        case X86_INS_CWDE: result.opcode = Opcode::ConvertWordToDword; break;
+        case X86_INS_CDQ: result.opcode = Opcode::ConvertDwordToQword; break;
+        case X86_INS_RDTSC: result.opcode = Opcode::ReadTimestampCounter; break;
+        case X86_INS_ROL: result.opcode = Opcode::RotateLeft; setRotateFlags(); break;
+        case X86_INS_ROR: result.opcode = Opcode::RotateRight; setRotateFlags(); break;
+        case X86_INS_RCL: result.opcode = Opcode::RotateLeftThroughCarry; setRotateFlags(); result.flagsRead = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_RCR: result.opcode = Opcode::RotateRightThroughCarry; setRotateFlags(); result.flagsRead = static_cast<std::uint8_t>(Flag::CF); break;
+        case X86_INS_SHLD: result.opcode = Opcode::ShiftLeftDouble; setMathFlags(); break;
+        case X86_INS_SHRD: result.opcode = Opcode::ShiftRightDouble; setMathFlags(); break;
+        case X86_INS_XADD: result.opcode = Opcode::ExchangeAdd; setMathFlags(); break;
+        case X86_INS_FNSTSW: result.opcode = Opcode::FpuStatusWordStore; break;
+        case X86_INS_FCOM:
+        case X86_INS_FCOMP:
+        case X86_INS_FUCOM:
+        case X86_INS_FUCOMP:
+        case X86_INS_FCOMPP:
+        case X86_INS_FUCOMPP: result.opcode = Opcode::FpuCompare; break;
+        case X86_INS_STI:
+        case X86_INS_CLI:
+        case X86_INS_HLT: result.opcode = Opcode::NoOperation; break;
+        case X86_INS_INT:
+        case X86_INS_INT1: result.opcode = Opcode::Breakpoint; break;
+        case X86_INS_XLATB: result.opcode = Opcode::TranslateByte; break;
         case X86_INS_XCHG: result.opcode = Opcode::Exchange; break;
         case X86_INS_PUSHFD: result.opcode = Opcode::PushFlags; break;
         case X86_INS_FCMOVU: result.opcode = Opcode::Fcmovu; result.flagsRead = static_cast<std::uint8_t>(Flag::PF); break;
@@ -196,7 +355,8 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_MOVUPS:
         case X86_INS_MOVDQA:
         case X86_INS_MOVDQU:
-        case X86_INS_MOVSS: result.opcode = Opcode::MoveAligned; break;
+        case X86_INS_MOVSS:
+        case X86_INS_MOVSD: result.opcode = Opcode::MoveAligned; break;
 
         case X86_INS_IMUL:
         case X86_INS_MUL: result.opcode = Opcode::Multiply; setMathFlags(); break;
@@ -205,7 +365,16 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_MOVSX: result.opcode = Opcode::MoveSignExtend; break;
         case X86_INS_LEAVE: result.opcode = Opcode::Leave; break;
         case X86_INS_POPFD:
-        case X86_INS_POPF: result.opcode = Opcode::PopFlags; break;
+        case X86_INS_POPF:
+            result.opcode = Opcode::PopFlags;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF) |
+                static_cast<std::uint8_t>(Flag::CF) |
+                static_cast<std::uint8_t>(Flag::SF) |
+                static_cast<std::uint8_t>(Flag::OF) |
+                static_cast<std::uint8_t>(Flag::PF) |
+                static_cast<std::uint8_t>(Flag::AF) |
+                static_cast<std::uint8_t>(Flag::DF);
+            break;
 
         default: result.opcode = Opcode::Unsupported; break;
     }

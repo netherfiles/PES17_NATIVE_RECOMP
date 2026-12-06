@@ -17,6 +17,7 @@ struct Flags {
     bool of = false;
     bool pf = false;
     bool df = false;
+    bool af = false;
 };
 
 class GuestMemory {
@@ -64,6 +65,13 @@ public:
 
     Flags flags;
     GuestMemory memory;
+
+    // x87 status word (C0..C3 live in bits 8, 9, 10 and 14).
+    std::uint16_t fpuStatus = 0;
+    // x87 control word (default: all exceptions masked, 64-bit precision).
+    std::uint16_t fpuControl = 0x037fu;
+    // Monotonic counter backing RDTSC.
+    std::uint64_t timestampCounter = 0;
 
 private:
     static std::size_t registerIndex(ir::Register reg);

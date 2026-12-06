@@ -8,7 +8,8 @@
 namespace pes17::ir {
 
 enum class Flag : std::uint8_t {
-    ZF = 1 << 0, CF = 1 << 1, SF = 1 << 2, OF = 1 << 3, PF = 1 << 4, DF = 1 << 5
+    ZF = 1 << 0, CF = 1 << 1, SF = 1 << 2, OF = 1 << 3, PF = 1 << 4, DF = 1 << 5,
+    AF = 1 << 6
 };
 
 enum class Opcode {
@@ -26,6 +27,22 @@ enum class Opcode {
     SubFpu, SubReverseFpu, DivReverseFpu, FpuLoadConst, FpuNegate, FpuSqrt,
     MoveAligned,
     Multiply, Negate, Not, MoveSignExtend, Leave, PopFlags,
+
+    Decrement, PushAll, PopAll, SetCarry, ComplementCarry,
+    RotateLeft, RotateRight, RotateLeftThroughCarry, RotateRightThroughCarry,
+    ShiftLeftDouble, ShiftRightDouble, SetCondition, ExchangeAdd,
+    StringMove, StringStore, ConvertWordToDword, ConvertDwordToQword,
+    NoOperation, Breakpoint, DecimalAdjustAfterAddition,
+    FpuStatusWordStore, FpuCompare, ReadTimestampCounter,
+    BranchIfNotSign, BranchIfParity, BranchIfNotParity,
+    LoadFlagsFromAh, StoreAhFromFlags,
+    SetDirection, DecimalAdjustAfterSubtraction,
+    AsciiAdjustAfterAddition, AsciiAdjustAfterSubtraction,
+    AsciiAdjustForMultiply, AsciiAdjustForDivision,
+    Divide, DivideSigned, AdjustRequestedPrivilegeLevel,
+    Loop, LoopIfEqual, LoopIfNotEqual, JumpIfEcxZero,
+    FpuAbs, FpuControlWordStore, FpuControlWordLoad,
+    StringLoad, StringCompare, TranslateByte,
 
     Unsupported
 };
