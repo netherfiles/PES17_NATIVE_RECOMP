@@ -27,7 +27,7 @@ namespace win32abi {
 
 inline uint32_t ReadU32(uint32_t guestAddr) {
     uint32_t v;
-    std::memcpy(&v, reinterpret_cast<const void*>(static_cast<uintptr_t>(guestAddr)), sizeof(v));
+    std::memcpy(&v, Win32_GuestToHost(guestAddr), sizeof(v));
     return v;
 }
 
@@ -68,7 +68,7 @@ inline T FromStack(uint32_t addr) {
     } else if constexpr (std::is_pointer_v<U>) {
         const uint32_t v = ReadU32(addr);
         if (v == 0xFFFFFFFFu) return reinterpret_cast<U>(static_cast<intptr_t>(-1));
-        return reinterpret_cast<U>(static_cast<uintptr_t>(v));
+        return reinterpret_cast<U>(Win32_GuestToHost(v));
     } else if constexpr (kIsWide<U>) {
         const uint64_t v = ReadU32(addr) | (static_cast<uint64_t>(ReadU32(addr + 4)) << 32);
         return static_cast<U>(v);
@@ -83,10 +83,11 @@ inline T FromStack(uint32_t addr) {
 template <typename R>
 inline void SetReturn(GuestCPU& cpu, R v) {
     if constexpr (std::is_pointer_v<R>) {
-        const uint64_t p = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(v));
-        if ((p >> 32) != 0 && p != ~0ull)
-            Win32_Log("ABI: ponteiro host %p nao cabe em 32 bits (fora da arena?)", reinterpret_cast<const void*>(v));
-        cpu.eax = static_cast<uint32_t>(p);
+        if (v == reinterpret_cast<R>(static_cast<intptr_t>(-1))) {
+            cpu.eax = 0xFFFFFFFFu;
+        } else {
+            cpu.eax = Win32_HostToGuest(reinterpret_cast<const void*>(v));
+        }
     } else if constexpr (std::is_floating_point_v<R>) {
         static_assert(sizeof(R) == 0, "retorno float/double (x87 st0) nao suportado");
     } else if constexpr (kIsWide<R>) {

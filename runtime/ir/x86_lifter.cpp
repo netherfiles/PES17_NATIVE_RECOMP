@@ -21,7 +21,16 @@ Register mapRegister(std::uint32_t reg) {
         case X86_REG_BL: case X86_REG_BH: case X86_REG_BX: return Register::EBX;
         case X86_REG_CL: case X86_REG_CH: case X86_REG_CX: return Register::ECX;
         case X86_REG_DL: case X86_REG_DH: case X86_REG_DX: return Register::EDX;
-        
+
+        case X86_REG_XMM0: return Register::XMM0;
+        case X86_REG_XMM1: return Register::XMM1;
+        case X86_REG_XMM2: return Register::XMM2;
+        case X86_REG_XMM3: return Register::XMM3;
+        case X86_REG_XMM4: return Register::XMM4;
+        case X86_REG_XMM5: return Register::XMM5;
+        case X86_REG_XMM6: return Register::XMM6;
+        case X86_REG_XMM7: return Register::XMM7;
+
         default: return Register::None;
     }
 }
@@ -73,6 +82,7 @@ Operand liftOperand(const x86::DecodedInstruction::Operand& source) {
 Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) const {
     Instruction result;
     result.sourceAddress = source.address;
+    result.nextAddress = source.address + source.size;
     result.originalMnemonic = source.mnemonic;
     result.originalOperands = source.operands;
     result.hasTarget = source.hasTarget;
@@ -155,12 +165,47 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_FILD: result.opcode = Opcode::PushFpu; break;
         case X86_INS_FST: result.opcode = Opcode::PopFpu; break;
         case X86_INS_FSTP: result.opcode = Opcode::PopFpu; break;
+        case X86_INS_FIST: result.opcode = Opcode::PopFpu; break;
+        case X86_INS_FISTP:
+        case X86_INS_FISTTP: result.opcode = Opcode::PopFpu; break;
+        // Capstone 5.x reports "faddp" with the FADD id; the generator decides
+        // the pop from the mnemonic.
         case X86_INS_FADD: result.opcode = Opcode::AddFpu; break;
-        case X86_INS_FMUL: result.opcode = Opcode::MulFpu; break;
-        case X86_INS_FDIV: result.opcode = Opcode::DivFpu; break;
+        case X86_INS_FMUL:
+        case X86_INS_FMULP: result.opcode = Opcode::MulFpu; break;
+        case X86_INS_FDIV:
+        case X86_INS_FDIVP: result.opcode = Opcode::DivFpu; break;
+        case X86_INS_FDIVR:
+        case X86_INS_FDIVRP: result.opcode = Opcode::DivReverseFpu; break;
+        case X86_INS_FSUB:
+        case X86_INS_FSUBP: result.opcode = Opcode::SubFpu; break;
+        case X86_INS_FSUBR:
+        case X86_INS_FSUBRP: result.opcode = Opcode::SubReverseFpu; break;
+        case X86_INS_FLDZ:
+        case X86_INS_FLD1:
+        case X86_INS_FLDPI:
+        case X86_INS_FLDL2E:
+        case X86_INS_FLDL2T:
+        case X86_INS_FLDLG2:
+        case X86_INS_FLDLN2: result.opcode = Opcode::FpuLoadConst; break;
+        case X86_INS_FCHS: result.opcode = Opcode::FpuNegate; break;
+        case X86_INS_FSQRT: result.opcode = Opcode::FpuSqrt; break;
+        case X86_INS_FXCH: result.opcode = Opcode::Exchange; break;
 
-        case X86_INS_MOVAPS: result.opcode = Opcode::MoveAligned; break;
+        case X86_INS_MOVAPS:
+        case X86_INS_MOVUPS:
+        case X86_INS_MOVDQA:
+        case X86_INS_MOVDQU:
         case X86_INS_MOVSS: result.opcode = Opcode::MoveAligned; break;
+
+        case X86_INS_IMUL:
+        case X86_INS_MUL: result.opcode = Opcode::Multiply; setMathFlags(); break;
+        case X86_INS_NEG: result.opcode = Opcode::Negate; setMathFlags(); break;
+        case X86_INS_NOT: result.opcode = Opcode::Not; break;
+        case X86_INS_MOVSX: result.opcode = Opcode::MoveSignExtend; break;
+        case X86_INS_LEAVE: result.opcode = Opcode::Leave; break;
+        case X86_INS_POPFD:
+        case X86_INS_POPF: result.opcode = Opcode::PopFlags; break;
 
         default: result.opcode = Opcode::Unsupported; break;
     }
