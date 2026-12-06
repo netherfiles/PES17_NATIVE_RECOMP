@@ -14,6 +14,14 @@ const char* registerName(Register reg) {
         case Register::EDI: return "edi";
         case Register::EBP: return "ebp";
         case Register::ESP: return "esp";
+        case Register::XMM0: return "xmm0";
+        case Register::XMM1: return "xmm1";
+        case Register::XMM2: return "xmm2";
+        case Register::XMM3: return "xmm3";
+        case Register::XMM4: return "xmm4";
+        case Register::XMM5: return "xmm5";
+        case Register::XMM6: return "xmm6";
+        case Register::XMM7: return "xmm7";
         case Register::None: return "none";
     }
 

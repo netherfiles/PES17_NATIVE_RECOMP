@@ -135,6 +135,9 @@ std::size_t MachineState::registerIndex(
         case ir::Register::EDI: return 5;
         case ir::Register::EBP: return 6;
         case ir::Register::ESP: return 7;
+        case ir::Register::XMM0: case ir::Register::XMM1: case ir::Register::XMM2:
+        case ir::Register::XMM3: case ir::Register::XMM4: case ir::Register::XMM5:
+        case ir::Register::XMM6: case ir::Register::XMM7:
         case ir::Register::None: break;
     }
 
@@ -171,6 +174,16 @@ void MachineState::pushFpu(long double value) {
 
 void MachineState::popFpu() {
     fpuTop_ = static_cast<std::uint8_t>((fpuTop_ + 1u) & 7u);
+}
+
+std::array<std::uint32_t, 4>& MachineState::xmm(std::size_t index) {
+    if (index >= xmmRegisters_.size()) throw std::out_of_range("Invalid SSE register index");
+    return xmmRegisters_[index];
+}
+
+const std::array<std::uint32_t, 4>& MachineState::xmm(std::size_t index) const {
+    if (index >= xmmRegisters_.size()) throw std::out_of_range("Invalid SSE register index");
+    return xmmRegisters_[index];
 }
 
 }

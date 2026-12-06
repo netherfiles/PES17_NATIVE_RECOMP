@@ -23,7 +23,9 @@ enum class Opcode {
 
     And, Or, ShiftRight,
     PushFpu, PopFpu, AddFpu, MulFpu, DivFpu, FpuCompareFlags,
+    SubFpu, SubReverseFpu, DivReverseFpu, FpuLoadConst, FpuNegate, FpuSqrt,
     MoveAligned,
+    Multiply, Negate, Not, MoveSignExtend, Leave, PopFlags,
 
     Unsupported
 };
@@ -32,6 +34,8 @@ const char* opcodeName(Opcode opcode);
 
 struct Instruction {
     std::uint64_t sourceAddress = 0;
+    // Address of the instruction that follows this one (used as the CALL return address).
+    std::uint64_t nextAddress = 0;
     std::string originalMnemonic;
     std::string originalOperands;
     bool hasTarget = false;

@@ -61,7 +61,19 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::MulFpu: return "MulFpu";
         case Opcode::DivFpu: return "DivFpu";
         case Opcode::FpuCompareFlags: return "FpuCompareFlags";
+        case Opcode::SubFpu: return "SubFpu";
+        case Opcode::SubReverseFpu: return "SubReverseFpu";
+        case Opcode::DivReverseFpu: return "DivReverseFpu";
+        case Opcode::FpuLoadConst: return "FpuLoadConst";
+        case Opcode::FpuNegate: return "FpuNegate";
+        case Opcode::FpuSqrt: return "FpuSqrt";
         case Opcode::MoveAligned: return "MoveAligned";
+        case Opcode::Multiply: return "Multiply";
+        case Opcode::Negate: return "Negate";
+        case Opcode::Not: return "Not";
+        case Opcode::MoveSignExtend: return "MoveSignExtend";
+        case Opcode::Leave: return "Leave";
+        case Opcode::PopFlags: return "PopFlags";
         case Opcode::Unsupported: return "Unsupported";
     }
     return "Unknown";

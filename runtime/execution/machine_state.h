@@ -58,6 +58,10 @@ public:
     void pushFpu(long double value);
     void popFpu();
 
+    // SSE register lanes (4 x 32 bits per XMM register).
+    std::array<std::uint32_t, 4>& xmm(std::size_t index);
+    const std::array<std::uint32_t, 4>& xmm(std::size_t index) const;
+
     Flags flags;
     GuestMemory memory;
 
@@ -65,6 +69,7 @@ private:
     static std::size_t registerIndex(ir::Register reg);
     std::array<std::uint32_t, 9> registers_{};
     std::array<long double, 8> fpuRegisters_{};
+    std::array<std::array<std::uint32_t, 4>, 8> xmmRegisters_{};
     std::uint8_t fpuTop_ = 0;
 };
 
