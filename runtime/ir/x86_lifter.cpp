@@ -364,6 +364,50 @@ Instruction X86Lifter::liftInstruction(const x86::DecodedInstruction& source) co
         case X86_INS_NOT: result.opcode = Opcode::Not; break;
         case X86_INS_MOVSX: result.opcode = Opcode::MoveSignExtend; break;
         case X86_INS_LEAVE: result.opcode = Opcode::Leave; break;
+        // Far call/return and far-pointer loads differ from the near forms
+        // only by the segment selector, which the Win32 flat model ignores.
+        case X86_INS_LCALL:
+        case X86_INS_LJMP:
+            result.opcode = source.hasTarget ?
+                (source.instructionId == X86_INS_LCALL ? Opcode::CallDirect : Opcode::Branch) :
+                Opcode::Unsupported;
+            break;
+        case X86_INS_IRET:
+        case X86_INS_IRETD: {
+            result.opcode = Opcode::Return;
+            // A far return pops EIP, CS (and EFLAGS for IRETD): skip the two
+            // extra dwords so the stack pointer stays consistent.
+            Operand extra;
+            extra.kind = OperandKind::Immediate;
+            extra.width = 32;
+            extra.immediate = 8;
+            result.operands.push_back(extra);
+            break;
+        }
+        case X86_INS_CMPXCHG8B:
+            result.opcode = Opcode::CompareExchange8Bytes;
+            result.flagsWritten = static_cast<std::uint8_t>(Flag::ZF);
+            break;
+        case X86_INS_CVTTSD2SI:
+            result.opcode = Opcode::ConvertDoubleToIntTruncate;
+            break;
+        case X86_INS_LDS:
+        case X86_INS_LES:
+        case X86_INS_LFS:
+        case X86_INS_LGS:
+        case X86_INS_LSS:
+            result.opcode = Opcode::Load;
+            break;
+        // Port I/O has no meaning inside the sandboxed recompiled runtime.
+        case X86_INS_INSB:
+        case X86_INS_INSW:
+        case X86_INS_INSD:
+        case X86_INS_OUTSB:
+        case X86_INS_OUTSW:
+        case X86_INS_OUTSD:
+            result.opcode = Opcode::NoOperation;
+            break;
+
         case X86_INS_POPFD:
         case X86_INS_POPF:
             result.opcode = Opcode::PopFlags;

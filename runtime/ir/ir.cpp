@@ -121,6 +121,8 @@ const char* opcodeName(Opcode opcode) {
         case Opcode::StringLoad: return "StringLoad";
         case Opcode::StringCompare: return "StringCompare";
         case Opcode::TranslateByte: return "TranslateByte";
+        case Opcode::CompareExchange8Bytes: return "CompareExchange8Bytes";
+        case Opcode::ConvertDoubleToIntTruncate: return "ConvertDoubleToIntTruncate";
         case Opcode::Unsupported: return "Unsupported";
     }
     return "Unknown";

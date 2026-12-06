@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <vector>
 #include "analysis/basic_block_builder.h"
 #include "analysis/call_graph_analyzer.h"
 #include "analysis/function_analyzer.h"
@@ -38,11 +39,17 @@ std::string analyzeExecutable(const std::string& executablePath, const std::stri
     const std::uint64_t entry = static_cast<std::uint64_t>(image.imageBase()) + image.entryPointRva();
     analysis::BasicBlockBuilder blockBuilder(image, decoder);
     analysis::FunctionAnalyzer functionAnalyzer(blockBuilder);
-    if (!functionAnalyzer.analyze(entry, 2048)) {
-        report << "ERRO: não foi possível reconstruir a função EntryPoint.\n"; return report.str();
-    }
+    // The entry point of a packed image is usually a stub that only reaches a
+    // loader, so the named exports are used as extra roots: they lead into the
+    // real code (and from there into the rest of the program by calls).
+    std::vector<std::uint64_t> roots;
+    roots.push_back(entry);
+    for (const auto& exported : image.exports())
+        roots.push_back(static_cast<std::uint64_t>(image.imageBase()) + exported.rva);
+    report << "Exports nomeados: " << image.exports().size()
+           << "\nSementes de análise: " << roots.size() << " (entry point + exports)\n";
     analysis::CallGraphAnalyzer graphBuilder(image, functionAnalyzer);
-    const auto graph = graphBuilder.analyze(entry, 3, 256);
+    const auto graph = graphBuilder.analyzeRoots(roots, 64, 3000);
     codegen::BatchRecompiler recompiler;
     const std::filesystem::path output(outputDirectory);
     std::error_code fsError;

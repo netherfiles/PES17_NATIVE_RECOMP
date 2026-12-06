@@ -1630,13 +1630,67 @@ bool emitInstruction(
         case ir::Opcode::DivideSigned: {
             if (!requireOperands(instruction, 1, error)) return false;
             const auto& src = instruction.operands[0];
-            if (widthOf(src) != 32) {
-                error = "DIV/IDIV currently requires a 32-bit operand at 0x" + hexAddress(instruction.sourceAddress);
+            const unsigned width = widthOf(src);
+            if (width != 8 && width != 16 && width != 32) {
+                error = "DIV/IDIV requires an 8, 16 or 32-bit operand at 0x" + hexAddress(instruction.sourceAddress);
                 return false;
             }
+            const bool isSignedDivision = instruction.opcode == ir::Opcode::DivideSigned;
             if (!emitRead(out, src, "divisor_" + suffix, error)) return false;
-            out << "        if (divisor_" << suffix << " == 0u) return false;\n"
-                << "        const std::uint64_t dividend_" << suffix
+            out << "        if (divisor_" << suffix << " == 0u) return false;\n";
+            if (width == 8) {
+                out << "        const std::uint32_t byte_dividend_" << suffix
+                    << " = state.reg(pes17::ir::Register::EAX) & 0xffffu;\n";
+                if (isSignedDivision) {
+                    out << "        const std::int32_t signed_byte_dividend_" << suffix
+                        << " = static_cast<std::int16_t>(byte_dividend_" << suffix << ");\n"
+                        << "        const std::int32_t signed_byte_divisor_" << suffix
+                        << " = static_cast<std::int8_t>(divisor_" << suffix << ");\n"
+                        << "        const std::int32_t byte_quotient_" << suffix << " = signed_byte_dividend_" << suffix
+                        << " / signed_byte_divisor_" << suffix << ";\n"
+                        << "        if (byte_quotient_" << suffix << " > 127 || byte_quotient_" << suffix << " < -128) return false;\n"
+                        << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff0000u)"
+                        << " | (static_cast<std::uint32_t>(byte_quotient_" << suffix << ") & 0xffu)"
+                        << " | ((static_cast<std::uint32_t>(signed_byte_dividend_" << suffix << " % signed_byte_divisor_"
+                        << suffix << ") & 0xffu) << 8u);\n";
+                } else {
+                    out << "        const std::uint32_t byte_quotient_" << suffix << " = byte_dividend_" << suffix
+                        << " / divisor_" << suffix << ";\n"
+                        << "        if (byte_quotient_" << suffix << " > 0xffu) return false;\n"
+                        << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff0000u)"
+                        << " | (byte_quotient_" << suffix << " & 0xffu)"
+                        << " | ((byte_dividend_" << suffix << " % divisor_" << suffix << ") << 8u);\n";
+                }
+                return true;
+            }
+            if (width == 16) {
+                out << "        const std::uint32_t word_dividend_" << suffix
+                    << " = (state.reg(pes17::ir::Register::EDX) << 16u) | (state.reg(pes17::ir::Register::EAX) & 0xffffu);\n";
+                if (isSignedDivision) {
+                    out << "        const std::int32_t signed_word_dividend_" << suffix
+                        << " = static_cast<std::int32_t>(word_dividend_" << suffix << ");\n"
+                        << "        const std::int32_t signed_word_divisor_" << suffix
+                        << " = static_cast<std::int16_t>(divisor_" << suffix << ");\n"
+                        << "        const std::int32_t word_quotient_" << suffix << " = signed_word_dividend_" << suffix
+                        << " / signed_word_divisor_" << suffix << ";\n"
+                        << "        if (word_quotient_" << suffix << " > 32767 || word_quotient_" << suffix << " < -32768) return false;\n"
+                        << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff0000u)"
+                        << " | (static_cast<std::uint32_t>(word_quotient_" << suffix << ") & 0xffffu);\n"
+                        << "        state.reg(pes17::ir::Register::EDX) = (state.reg(pes17::ir::Register::EDX) & 0xffff0000u)"
+                        << " | (static_cast<std::uint32_t>(signed_word_dividend_" << suffix << " % signed_word_divisor_"
+                        << suffix << ") & 0xffffu);\n";
+                } else {
+                    out << "        const std::uint32_t word_quotient_" << suffix << " = word_dividend_" << suffix
+                        << " / divisor_" << suffix << ";\n"
+                        << "        if (word_quotient_" << suffix << " > 0xffffu) return false;\n"
+                        << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff0000u)"
+                        << " | (word_quotient_" << suffix << " & 0xffffu);\n"
+                        << "        state.reg(pes17::ir::Register::EDX) = (state.reg(pes17::ir::Register::EDX) & 0xffff0000u)"
+                        << " | ((word_dividend_" << suffix << " % divisor_" << suffix << ") & 0xffffu);\n";
+                }
+                return true;
+            }
+            out << "        const std::uint64_t dividend_" << suffix
                 << " = (static_cast<std::uint64_t>(state.reg(pes17::ir::Register::EDX)) << 32u) | state.reg(pes17::ir::Register::EAX);\n";
             if (instruction.opcode == ir::Opcode::DivideSigned) {
                 out << "        const std::int64_t signed_dividend_" << suffix << " = static_cast<std::int64_t>(dividend_" << suffix << ");\n"
@@ -1783,6 +1837,65 @@ bool emitInstruction(
                     << "        }\n";
             }
             return true;
+        }
+
+        case ir::Opcode::CompareExchange8Bytes: {
+            if (!requireOperands(instruction, 1, error)) return false;
+            const auto& target = instruction.operands[0];
+            if (target.kind != ir::OperandKind::Memory) {
+                error = "CMPXCHG8B requires a 64-bit memory operand at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            const std::string address = addressExpr(target.memory);
+            out << "        const auto cmpxchg8b_" << suffix << " = state.memory.read64(" << address << ");\n"
+                << "        if (!cmpxchg8b_" << suffix << ") return false;\n"
+                << "        const std::uint64_t cmpxchg8b_expected_" << suffix
+                << " = (static_cast<std::uint64_t>(state.reg(pes17::ir::Register::EDX)) << 32)"
+                << " | static_cast<std::uint64_t>(state.reg(pes17::ir::Register::EAX));\n"
+                << "        if (*cmpxchg8b_" << suffix << " == cmpxchg8b_expected_" << suffix << ") {\n"
+                << "            state.flags.zf = true;\n"
+                << "            const std::uint64_t cmpxchg8b_replacement_" << suffix
+                << " = (static_cast<std::uint64_t>(state.reg(pes17::ir::Register::ECX)) << 32)"
+                << " | static_cast<std::uint64_t>(state.reg(pes17::ir::Register::EBX));\n"
+                << "            if (!state.memory.write64(" << address << ", cmpxchg8b_replacement_" << suffix << ")) return false;\n"
+                << "        } else {\n"
+                << "            state.flags.zf = false;\n"
+                << "            state.reg(pes17::ir::Register::EAX) = static_cast<std::uint32_t>(*cmpxchg8b_" << suffix << ");\n"
+                << "            state.reg(pes17::ir::Register::EDX) = static_cast<std::uint32_t>(*cmpxchg8b_" << suffix << " >> 32);\n"
+                << "        }\n";
+            return true;
+        }
+
+        case ir::Opcode::ConvertDoubleToIntTruncate: {
+            if (!requireOperands(instruction, 2, error)) return false;
+            const auto& dst = instruction.operands[0];
+            const auto& src = instruction.operands[1];
+            if (dst.kind != ir::OperandKind::Register || ir::isXmmRegister(dst.reg)) {
+                error = "CVTTSD2SI requires a general-purpose destination at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            std::string bits;
+            if (src.kind == ir::OperandKind::Register && ir::isXmmRegister(src.reg)) {
+                const std::string lane = xmmExpr(src.reg);
+                bits = "(static_cast<std::uint64_t>(" + lane + "[0]) | (static_cast<std::uint64_t>(" +
+                    lane + "[1]) << 32)) ";
+            } else if (src.kind == ir::OperandKind::Memory) {
+                out << "        const auto cvttsd2si_bits_" << suffix << " = state.memory.read64("
+                    << addressExpr(src.memory) << ");\n"
+                    << "        if (!cvttsd2si_bits_" << suffix << ") return false;\n";
+                bits = "(*cvttsd2si_bits_" + suffix + ")";
+            } else {
+                error = "CVTTSD2SI source must be an XMM register or memory at 0x" + hexAddress(instruction.sourceAddress);
+                return false;
+            }
+            // Out-of-range and NaN inputs produce the x86 "integer indefinite"
+            // value 0x80000000 instead of undefined behaviour.
+            out << "        const double cvttsd2si_value_" << suffix << " = std::bit_cast<double>(" << bits << ");\n"
+                << "        const bool cvttsd2si_out_of_range_" << suffix << " = !(cvttsd2si_value_" << suffix
+                << " >= -2147483648.0 && cvttsd2si_value_" << suffix << " <= 2147483647.0);\n"
+                << "        const std::uint32_t cvttsd2si_result_" << suffix << " = cvttsd2si_out_of_range_" << suffix
+                << " ? 0x80000000u : static_cast<std::uint32_t>(static_cast<std::int32_t>(cvttsd2si_value_" << suffix << "));\n";
+            return emitWrite(out, dst, "cvttsd2si_result_" + suffix, error);
         }
 
         case ir::Opcode::Unsupported:

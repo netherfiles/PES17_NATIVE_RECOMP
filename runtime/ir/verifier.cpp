@@ -74,6 +74,13 @@ VerificationResult Verifier::verify(
             if (hasFlag(instruction.flagsWritten, Flag::ZF))
                 zfAvailable = true;
 
+            // A call may leave ZF defined by the callee (comparison and filter
+            // helpers do), and the caller's flags are not modelled across the
+            // call boundary.
+            if (instruction.opcode == Opcode::CallDirect ||
+                instruction.opcode == Opcode::CallIndirect)
+                zfAvailable = true;
+
             if ((instruction.opcode == Opcode::BranchIfEqual ||
                  instruction.opcode == Opcode::BranchIfNotEqual) &&
                 hasFlag(instruction.flagsRead, Flag::ZF) &&

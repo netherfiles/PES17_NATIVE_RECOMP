@@ -43,6 +43,7 @@ enum class Opcode {
     Loop, LoopIfEqual, LoopIfNotEqual, JumpIfEcxZero,
     FpuAbs, FpuControlWordStore, FpuControlWordLoad,
     StringLoad, StringCompare, TranslateByte,
+    CompareExchange8Bytes, ConvertDoubleToIntTruncate,
 
     Unsupported
 };

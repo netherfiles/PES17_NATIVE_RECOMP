@@ -47,15 +47,25 @@ CallGraph CallGraphAnalyzer::analyze(
     std::size_t maxDepth,
     std::size_t maxFunctions) const {
 
+    return analyzeRoots({root}, maxDepth, maxFunctions);
+}
+
+CallGraph CallGraphAnalyzer::analyzeRoots(
+    const std::vector<std::uint64_t>& roots,
+    std::size_t maxDepth,
+    std::size_t maxFunctions) const {
+
     CallGraph graph;
-    graph.root = root;
+    graph.root = roots.empty() ? 0 : roots.front();
 
     std::deque<PendingFunction> pending;
     std::unordered_set<std::uint64_t> queued;
     std::unordered_set<std::uint64_t> unresolved;
 
-    pending.push_back({root, 0});
-    queued.insert(root);
+    for (const auto root : roots) {
+        if (queued.insert(root).second)
+            pending.push_back({root, 0});
+    }
 
     while (!pending.empty() &&
            graph.functions.size() < maxFunctions) {
@@ -72,7 +82,7 @@ CallGraph CallGraphAnalyzer::analyze(
         auto function =
             analyzer_.analyze(
                 current.address,
-                1024);
+                4096);
 
         if (!function) {
             if (unresolved.insert(current.address).second)

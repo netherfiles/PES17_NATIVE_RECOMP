@@ -41,6 +41,7 @@ bool PeImage::load(const std::string& path) {
     valid_ = false;
     error_.clear();
     sections_.clear();
+    exports_.clear();
     data_.clear();
 
     std::ifstream file(path, std::ios::binary);
@@ -162,6 +163,81 @@ bool PeImage::load(const std::string& path) {
         }
 
         sections_.push_back(section);
+    }
+
+    exports_.clear();
+
+    // Export directory: data directory index 0 (RVA/size right after the
+    // PE32 optional header fields). Seeding the analysis from the named
+    // exports reaches the real code even when the entry point is a packed
+    // stub that only jumps into a loader.
+    if (optionalSize >= 96 + 8) {
+        std::uint32_t exportRva = 0;
+        std::uint32_t exportSize = 0;
+
+        if (readValue(data_, optional + 96, exportRva) &&
+            readValue(data_, optional + 100, exportSize) &&
+            exportRva != 0) {
+
+            const auto directoryOffset = rvaToFileOffset(exportRva);
+            std::uint32_t functionCount = 0;
+            std::uint32_t nameCount = 0;
+            std::uint32_t functionsRva = 0;
+            std::uint32_t namesRva = 0;
+            std::uint32_t ordinalsRva = 0;
+
+            if (directoryOffset &&
+                readValue(data_, *directoryOffset + 0x14, functionCount) &&
+                readValue(data_, *directoryOffset + 0x18, nameCount) &&
+                readValue(data_, *directoryOffset + 0x1c, functionsRva) &&
+                readValue(data_, *directoryOffset + 0x20, namesRva) &&
+                readValue(data_, *directoryOffset + 0x24, ordinalsRva) &&
+                functionCount < 65536 && nameCount <= functionCount) {
+
+                const auto functionsOffset = rvaToFileOffset(functionsRva);
+                const auto namesOffset = rvaToFileOffset(namesRva);
+                const auto ordinalsOffset = rvaToFileOffset(ordinalsRva);
+
+                if (functionsOffset && namesOffset && ordinalsOffset) {
+                    exports_.reserve(nameCount);
+
+                    for (std::uint32_t i = 0; i < nameCount; ++i) {
+                        std::uint16_t ordinal = 0;
+                        std::uint32_t nameRva = 0;
+
+                        if (!readValue(data_, *ordinalsOffset + 2ull * i, ordinal) ||
+                            !readValue(data_, *namesOffset + 4ull * i, nameRva) ||
+                            ordinal >= functionCount)
+                            continue;
+
+                        std::uint32_t functionRva = 0;
+                        if (!readValue(data_, *functionsOffset + 4ull * ordinal, functionRva) ||
+                            functionRva == 0)
+                            continue;
+
+                        // Forwarded exports point back inside the export
+                        // directory and do not live in this image.
+                        if (functionRva >= exportRva &&
+                            functionRva < exportRva + exportSize)
+                            continue;
+
+                        const auto nameOffset = rvaToFileOffset(nameRva);
+                        if (!nameOffset)
+                            continue;
+
+                        std::string name;
+                        for (std::size_t p = *nameOffset;
+                            p < data_.size() && data_[p] && name.size() < 256; ++p)
+                            name.push_back(static_cast<char>(data_[p]));
+
+                        if (name.empty())
+                            continue;
+
+                        exports_.push_back({std::move(name), functionRva});
+                    }
+                }
+            }
+        }
     }
 
     valid_ = true;

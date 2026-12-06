@@ -20,6 +20,11 @@ struct PeSection {
     bool containsRva(std::uint32_t rva) const;
 };
 
+struct PeExport {
+    std::string name;
+    std::uint32_t rva = 0;
+};
+
 class PeImage {
 public:
     bool load(const std::string& path);
@@ -32,6 +37,7 @@ public:
     std::uint16_t optionalMagic() const { return optionalMagic_; }
 
     const std::vector<PeSection>& sections() const { return sections_; }
+    const std::vector<PeExport>& exports() const { return exports_; }
     const std::string& error() const { return error_; }
 
     const PeSection* sectionForRva(std::uint32_t rva) const;
@@ -52,6 +58,7 @@ private:
 
     std::vector<std::uint8_t> data_;
     std::vector<PeSection> sections_;
+    std::vector<PeExport> exports_;
     std::string error_;
 };
 

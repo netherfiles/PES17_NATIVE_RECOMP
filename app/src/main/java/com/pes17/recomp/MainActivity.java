@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
                     while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                 }
                 File destination = new File(getFilesDir(), "native-recomp");
+                runOnUiThread(() -> output.setText("Executável copiado.\nAnalisando as funções alcançáveis a partir do entry point e dos exports e gerando os fontes C++...\nIsso pode levar alguns minutos e ocupar ~170 MB em armazenamento privado."));
                 String result = analyzeExecutable(input.getAbsolutePath(), destination.getAbsolutePath());
                 runOnUiThread(() -> output.setText(result));
             } catch (Throwable e) {
