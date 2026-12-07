@@ -11,7 +11,7 @@ namespace pes17::android {
 // Inicializa o runtime global (MachineState) com a arena de memória guest.
 // Idempotente: chamadas subsequentes não recriam o estado.
 bool initRuntime(std::uint32_t memoryBase = 0x00400000u,
-                 std::size_t memorySize = 0x05000000u);
+                 std::size_t memorySize = 0x07000000u);
 
 // Ponteiro para o MachineState global (nullptr se não inicializado).
 pes17::execution::MachineState* machineState();
@@ -27,5 +27,8 @@ bool dispatchCall(std::uint32_t target);
 
 std::uint32_t currentEax();
 std::uint32_t currentEsp();
+
+// Carrega um executável PE32 em memória guest e retorna relatório textual.
+std::string loadPeExecutable(const std::string& path);
 
 } // namespace pes17::android

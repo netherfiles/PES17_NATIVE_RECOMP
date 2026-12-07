@@ -2,10 +2,14 @@
 
 #include <cstdio>
 #include <memory>
+#include <string>
 
 #include "execution/function_registry.h"
 #include "execution/machine_state.h"
+#include "pe/pe_image.h"
+#include "pe/pe_loader.h"
 #include "win32/win32_bridge.h"
+extern "C" std::uint32_t Win32_ResolveImport(const char* dll, const char* name);
 
 namespace pes17::android {
 
@@ -90,6 +94,48 @@ std::string runRecompiledSmokeTest() {
         (found && dispatched && eaxAfter == 0x00001018u && (espAfter - espBefore) == 4u && !unknownDispatched
              ? "PASSOU"
              : "FALHOU") + "\n";
+    return report;
+}
+
+std::string loadPeExecutable(const std::string& path) {
+    if (!g_state) {
+        if (!initRuntime()) return "ERRO: runtime nao inicializado.";
+    }
+    pes17::PeImage pe;
+    if (!pe.load(path)) {
+        return std::string("ERRO: falha ao carregar PE: ") + pe.error();
+    }
+    if (pe.machine() != 0x014c) {
+        return "ERRO: machine invalido (esperado 0x014c).";
+    }
+    if (pe.optionalMagic() != 0x10b) {
+        return "ERRO: nao e PE32 (magic != 0x10b).";
+    }
+
+    auto* state = g_state.get();
+    pes17::pe::PeLoader loader;
+    pes17::pe::PeLoader::ImportResolver resolver =
+        [](const std::string& dll, const std::string& name, std::uint16_t ord, bool byOrd) {
+            if (byOrd) return 0u;
+            return Win32_ResolveImport(dll.c_str(), name.c_str());
+        };
+    auto res = loader.load(pe, state->memory, resolver, true);
+
+    std::string report;
+    report += "PE LOADER\n";
+    report += std::string("status: ") + (res.success ? "OK" : "FALHA") + "\n";
+    report += "imageBase: 0x" + [&](){ char b[16]; std::snprintf(b,16,"%08x",res.imageBase); return std::string(b); }() + "\n";
+    report += "entryPoint: 0x" + [&](){ char b[16]; std::snprintf(b,16,"%08x",res.entryPoint); return std::string(b); }() + "\n";
+    report += "sizeOfImage: 0x" + [&](){ char b[16]; std::snprintf(b,16,"%08x",res.sizeOfImage); return std::string(b); }() + "\n";
+    report += "secoes mapeadas: " + std::to_string(res.sections.size()) + "\n";
+    report += "imports totais: " + std::to_string(res.imports.size()) + "\n";
+    std::size_t rr = 0, uu = 0;
+    for (const auto& im : res.imports) { if (im.thunk) ++rr; else ++uu; }
+    report += "imports resolvidos: " + std::to_string(rr) + "\n";
+    report += "imports nao resolvidos: " + std::to_string(uu) + "\n";
+    report += std::string("allImportsResolved: ") + (res.allImportsResolved ? "true" : "false") + "\n";
+    for (const auto& e : res.errors) report += std::string("erro: ") + e + "\n";
+    // List up to 10 unresolved DLLs summary
     return report;
 }
 

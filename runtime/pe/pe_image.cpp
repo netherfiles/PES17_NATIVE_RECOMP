@@ -42,6 +42,7 @@ bool PeImage::load(const std::string& path) {
     error_.clear();
     sections_.clear();
     exports_.clear();
+    dataDirectories_.clear();
     data_.clear();
 
     std::ifstream file(path, std::ios::binary);
@@ -126,6 +127,17 @@ bool PeImage::load(const std::string& path) {
     if (!readValue(data_, optional + 28, imageBase_)) {
         error_ = "Could not read ImageBase";
         return false;
+    }
+
+    // Data directories (16 entries, 8 bytes each: RVA + size).
+    dataDirectories_.clear();
+    dataDirectories_.reserve(16);
+    const std::size_t ddBase = optional + 96;
+    for (std::size_t i = 0; i < 16; ++i) {
+        std::uint32_t rva = 0, sz = 0;
+        readValue(data_, ddBase + i * 8, rva);
+        readValue(data_, ddBase + i * 8 + 4, sz);
+        dataDirectories_.emplace_back(rva, sz);
     }
 
     const std::size_t sectionTable = optional + optionalSize;

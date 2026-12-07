@@ -1,0 +1,58 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "../execution/machine_state.h"
+#include "../pe/pe_image.h"
+
+namespace pes17::pe {
+
+struct PeMappedSection {
+    std::string name;
+    std::uint32_t rva = 0;
+    std::uint32_t virtualSize = 0;
+    std::uint32_t rawSize = 0;
+    std::uint32_t address = 0; // guest address (imageBase + rva)
+};
+
+struct PeResolvedImport {
+    std::string dll;
+    std::string name;       // empty if by ordinal
+    std::uint16_t ordinal = 0;
+    bool byOrdinal = false;
+    std::uint32_t iatAddress = 0; // guest address of the IAT slot
+    std::uint32_t thunk = 0;      // resolved thunk address (0 = unresolved)
+};
+
+struct PeLoadResult {
+    bool success = false;
+    bool allImportsResolved = false;
+    std::uint32_t imageBase = 0;
+    std::uint32_t entryPoint = 0; // guest virtual address
+    std::uint32_t sizeOfImage = 0;
+    std::vector<PeMappedSection> sections;
+    std::vector<PeResolvedImport> imports;
+    std::vector<std::string> errors;
+    std::string error; // primary error
+};
+
+class PeLoader {
+public:
+    // Resolver returns a thunk address (or 0 if unsupported).
+    using ImportResolver = std::function<std::uint32_t(const std::string& dll,
+                                                       const std::string& name,
+                                                       std::uint16_t ordinal,
+                                                       bool byOrdinal)>;
+
+    // Loads `pe` into `memory`. `memory.base()` must equal pe.imageBase()
+    // (or the loader applies relocations for the delta).
+    PeLoadResult load(const PeImage& pe,
+                      execution::GuestMemory& memory,
+                      const ImportResolver& resolver,
+                      bool applyRelocations = true) const;
+};
+
+} // namespace pes17::pe

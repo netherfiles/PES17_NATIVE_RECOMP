@@ -36,8 +36,17 @@ public:
     std::uint32_t imageBase() const { return imageBase_; }
     std::uint16_t optionalMagic() const { return optionalMagic_; }
 
+    std::size_t dataDirectoryCount() const { return dataDirectories_.size(); }
+    std::uint32_t dataDirectoryRva(std::size_t index) const {
+        return index < dataDirectories_.size() ? dataDirectories_[index].first : 0u;
+    }
+    std::uint32_t dataDirectorySize(std::size_t index) const {
+        return index < dataDirectories_.size() ? dataDirectories_[index].second : 0u;
+    }
+
     const std::vector<PeSection>& sections() const { return sections_; }
     const std::vector<PeExport>& exports() const { return exports_; }
+    const std::vector<std::uint8_t>& raw() const { return data_; }
     const std::string& error() const { return error_; }
 
     const PeSection* sectionForRva(std::uint32_t rva) const;
@@ -59,6 +68,7 @@ private:
     std::vector<std::uint8_t> data_;
     std::vector<PeSection> sections_;
     std::vector<PeExport> exports_;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> dataDirectories_;
     std::string error_;
 };
 
