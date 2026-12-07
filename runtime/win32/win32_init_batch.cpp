@@ -71,7 +71,6 @@ extern "C" BOOL WINAPI GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEG
 extern "C" BOOL WINAPI GetDiskFreeSpaceExW(LPCWSTR lpDirectoryName, PULARGE_INTEGER lpFreeBytesAvailableToCaller, PULARGE_INTEGER lpTotalNumberOfBytes, PULARGE_INTEGER lpTotalNumberOfFreeBytes) {
     return GetDiskFreeSpaceExA(nullptr, lpFreeBytesAvailableToCaller, lpTotalNumberOfBytes, lpTotalNumberOfFreeBytes);
 }
-extern "C" DWORD WINAPI GetFileAttributesW(LPCWSTR lpFileName) { (void)lpFileName; return FILE_ATTRIBUTE_NORMAL; }
 extern "C" BOOL WINAPI SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes) { (void)lpFileName; (void)dwFileAttributes; return TRUE; }
 extern "C" BOOL WINAPI GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION lpFileInformation) {
     if (!lpFileInformation) return FALSE;
@@ -118,10 +117,6 @@ extern "C" BOOL WINAPI PeekNamedPipe(HANDLE hNamedPipe, LPVOID lpBuffer, DWORD n
     if (lpBytesLeftThisMessage) *lpBytesLeftThisMessage=0;
     return TRUE;
 }
-extern "C" VOID WINAPI Sleep(DWORD dwMilliseconds) { (void)dwMilliseconds; /* no-op in host */ }
-extern "C" DWORD WINAPI GetTickCount(void) { return (DWORD)(clock()*1000/CLOCKS_PER_SEC); }
-extern "C" BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER* lpPerformanceCount) { if (lpPerformanceCount) lpPerformanceCount->QuadPart = (LONGLONG)clock(); return TRUE; }
-extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER* lpFrequency) { if (lpFrequency) lpFrequency->QuadPart = CLOCKS_PER_SEC; return TRUE; }
 
 // ---------- user32 ----------
 extern "C" int WINAPI GetSystemMetrics(int nIndex) {
@@ -219,7 +214,6 @@ REGSTD("kernel32.dll", GetDriveTypeA);
 REGSTD("kernel32.dll", GetDriveTypeW);
 REGSTD("kernel32.dll", GetDiskFreeSpaceExA);
 REGSTD("kernel32.dll", GetDiskFreeSpaceExW);
-REGSTD("kernel32.dll", GetFileAttributesW);
 REGSTD("kernel32.dll", SetFileAttributesW);
 REGSTD("kernel32.dll", GetFileInformationByHandle);
 REGCDECL("kernel32.dll", FormatMessageA);
@@ -232,10 +226,6 @@ REGSTD("kernel32.dll", CreateFileMappingW);
 REGSTD("kernel32.dll", MapViewOfFile);
 REGSTD("kernel32.dll", UnmapViewOfFile);
 REGSTD("kernel32.dll", PeekNamedPipe);
-REGSTD("kernel32.dll", Sleep);
-REGSTD("kernel32.dll", GetTickCount);
-REGSTD("kernel32.dll", QueryPerformanceCounter);
-REGSTD("kernel32.dll", QueryPerformanceFrequency);
 
 REGSTD("user32.dll", GetSystemMetrics);
 REGSTD("user32.dll", GetDesktopWindow);
