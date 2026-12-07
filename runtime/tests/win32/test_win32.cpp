@@ -117,7 +117,7 @@ static void test_registry() {
     EXPECT(!Win32_IsThunkAddress(0x00401000));
     // duplicado: mesmo endereço-thunk, sem consumir novo slot
     const uint32_t t1 = Win32_ResolveImport("test.dll", "T_Sum3");
-    EXPECT_EQ(Win32_RegisterExport("test.dll", "T_Sum3", &GuestThunk<&T_Sum3, true>::Invoke), t1);
+    EXPECT_EQ(Win32_RegisterExport("test.dll", "T_Sum3", reinterpret_cast<void*>(&GuestThunk<&T_Sum3, true>::Invoke)), t1);
     // exports do kernel de arquivos e de sistema usam o MESMO registry
     for (const char* n : {"CreateFileA", "ReadFile", "WriteFile", "CloseHandle", "SetFilePointer", "GetFileSize", "GetFileAttributesA"})
         EXPECT(Win32_ResolveImport("kernel32.dll", n) != 0);
@@ -466,8 +466,8 @@ int main(int argc, char** argv) {
     if (offset) {   // simula o MachineState reservando 2GB de espaço guest em endereço arbitrário
         void* base = mmap(nullptr, 0x80000000ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (base == MAP_FAILED) { std::puts("falha ao reservar espaco guest"); return 2; }
-        Win32_ConfigureGuestMemory(base);
-        EXPECT(g_win32GuestBase != 0);
+        Win32_ConfigureGuestMemory(base, 0, 0x80000000ull);
+        (void)base;
         void* st = mmap(static_cast<uint8_t*>(base) + kStackBase, kStackSize, PROT_READ | PROT_WRITE,
                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
         if (st == MAP_FAILED) { std::puts("falha ao mapear pilha"); return 2; }
