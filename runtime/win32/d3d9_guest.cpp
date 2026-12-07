@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 #include "d3d9_guest_methods.inc"
 
@@ -206,7 +207,7 @@ struct D3D9Device : Win32ComObject {
     std::uint32_t samplerStates[20][32] = {};
     std::uint32_t textureStageStates[8][32] = {};
     std::uint32_t textures[20] = {};
-    float transforms[256][16] = {};
+    float transforms[260][16] = {};   // D3DTS_WORLD..WORLD3 = 256..259
     D3DVIEWPORT9 viewport{0, 0, 0, 0, 0.0f, 1.0f};
     D3DRECT9 scissor{0, 0, 0, 0};
     std::uint32_t streams[16][4] = {};   // {buffer, offset, stride, inUse}
@@ -222,6 +223,14 @@ struct D3D9Device : Win32ComObject {
 
     D3D9Device() {
         for (std::uint32_t state = 0; state < 256; ++state) renderStates[state] = 0;
+        renderStates[7] = 1;     // D3DRS_ZENABLE
+        renderStates[14] = 1;    // D3DRS_ZWRITEENABLE
+        renderStates[19] = 5;    // D3DRS_SRCBLEND = D3DBLEND_SRCALPHA
+        renderStates[20] = 6;    // D3DRS_DSTBLEND = D3DBLEND_INVSRCALPHA
+        renderStates[22] = 3;    // D3DRS_CULLMODE = D3DCULL_CCW
+        renderStates[137] = 1;   // D3DRS_LIGHTING
+        for (std::uint32_t state = 0; state < 260; ++state)
+            transforms[state][0] = transforms[state][5] = transforms[state][10] = transforms[state][15] = 1.0f;
         for (std::uint32_t i = 0; i < 20; ++i) samplerStates[i][0] = 3;   // D3DSAMP_ADDRESSU = WRAP
     }
 };
@@ -237,6 +246,7 @@ struct D3D9Surface : Win32ComObject {
     std::uint32_t pitch = 0;
     std::uint32_t buffer = 0;   // guest VA dos pixels (heap guest)
     std::uint32_t bytes = 0;
+    bool ownsBuffer = true;     // false: nivel de textura (a textura libera)
     bool locked = false;
     D3DLOCKED_RECT9 lock{};
 };
@@ -399,20 +409,17 @@ std::uint32_t d3d9_GetAdapterMonitor(std::uint32_t self, std::uint32_t adapter) 
 // ---------------------------------------------------------------------------
 D3D9Device* DeviceOf(std::uint32_t self) {
     Win32ComObject* object = Win32Com_Host(self);
-    if (!object || object->cls->count != 119) return nullptr;
-    return static_cast<D3D9Device*>(object);
+    return object ? dynamic_cast<D3D9Device*>(object) : nullptr;
 }
 
 D3D9SwapChain* SwapChainOf(std::uint32_t self) {
     Win32ComObject* object = Win32Com_Host(self);
-    if (!object || object->cls->count != 10) return nullptr;
-    return static_cast<D3D9SwapChain*>(object);
+    return object ? dynamic_cast<D3D9SwapChain*>(object) : nullptr;
 }
 
 D3D9Surface* SurfaceOf(std::uint32_t self) {
     Win32ComObject* object = Win32Com_Host(self);
-    if (!object || object->cls->count != 13) return nullptr;
-    return static_cast<D3D9Surface*>(object);
+    return object ? dynamic_cast<D3D9Surface*>(object) : nullptr;
 }
 
 std::uint32_t device_PresentFromDevice(D3D9Device* dev, const D3DRECT9* src, const D3DRECT9* dst,
@@ -617,20 +624,20 @@ std::uint32_t device_Clear(std::uint32_t self, std::uint32_t count, std::uint32_
 
 std::uint32_t device_SetTransform(std::uint32_t self, std::uint32_t state, std::uint32_t matrix) {
     D3D9Device* dev = DeviceOf(self);
-    if (!dev || state >= 256) return D3DERR_INVALIDCALL_;
+    if (!dev || state >= 260) return D3DERR_INVALIDCALL_;
     if (!ReadGuest(matrix, dev->transforms[state], 64)) return D3DERR_INVALIDCALL_;
     return D3D_OK_;
 }
 
 std::uint32_t device_GetTransform(std::uint32_t self, std::uint32_t state, std::uint32_t out) {
     D3D9Device* dev = DeviceOf(self);
-    if (!dev || state >= 256) return D3DERR_INVALIDCALL_;
+    if (!dev || state >= 260) return D3DERR_INVALIDCALL_;
     return WriteGuest(out, dev->transforms[state], 64) ? D3D_OK_ : D3DERR_INVALIDCALL_;
 }
 
 std::uint32_t device_MultiplyTransform(std::uint32_t self, std::uint32_t state, std::uint32_t matrix) {
     D3D9Device* dev = DeviceOf(self);
-    if (!dev || state >= 256) return D3DERR_INVALIDCALL_;
+    if (!dev || state >= 260) return D3DERR_INVALIDCALL_;
     float m[16];
     if (!ReadGuest(matrix, m, 64)) return D3DERR_INVALIDCALL_;
     float result[16];
@@ -1095,6 +1102,8 @@ Win32ComClass g_deviceClass;
 Win32ComClass g_swapChainClass;
 Win32ComClass g_surfaceClass;
 
+#include "d3d9_draw.inc"
+
 const char* const kSwapChainNames[10] = {
     "QueryInterface", "AddRef", "Release", "Present", "GetFrontBufferData",
     "GetBackBuffer", "GetRasterStatus", "GetDisplayMode", "GetDevice", "GetPresentParameters"};
@@ -1107,7 +1116,7 @@ const std::uint8_t kSurfaceArgs[13] = {3, 1, 1, 2, 3, 2, 3, 1, 2, 2, 4, 4, 2};
 
 void surface_Destroy(Win32ComObject* object) {
     auto* surface = static_cast<D3D9Surface*>(object);
-    if (surface->buffer) Win32_GuestFree(surface->buffer, surface->bytes);
+    if (surface->buffer && surface->ownsBuffer) Win32_GuestFree(surface->buffer, surface->bytes);
     delete surface;
 }
 
@@ -1193,6 +1202,13 @@ void InitClasses() {
         g_deviceMethods[105] = WIN32_COM_THUNK(device_GetIndices);
         g_deviceMethods[107] = WIN32_COM_THUNK(device_SetPixelShader);
         g_deviceMethods[108] = WIN32_COM_THUNK(device_GetPixelShader);
+        g_deviceMethods[23] = WIN32_COM_THUNK(device_CreateTexture);
+        g_deviceMethods[26] = WIN32_COM_THUNK(device_CreateVertexBuffer);
+        g_deviceMethods[27] = WIN32_COM_THUNK(device_CreateIndexBuffer);
+        g_deviceMethods[81] = WIN32_COM_THUNK(device_DrawPrimitive);
+        g_deviceMethods[82] = WIN32_COM_THUNK(device_DrawIndexedPrimitive);
+        g_deviceMethods[83] = WIN32_COM_THUNK(device_DrawPrimitiveUP);
+        g_deviceMethods[84] = WIN32_COM_THUNK(device_DrawIndexedPrimitiveUP);
         g_deviceMethods[117] = WIN32_COM_THUNK(device_DeletePatch);
 
         g_deviceClass.name = "IDirect3DDevice9";
@@ -1232,6 +1248,8 @@ void InitClasses() {
         g_surfaceClass.methodNames = kSurfaceNames;
         g_surfaceClass.argCounts = kSurfaceArgs;
         g_surfaceClass.methods = g_surfaceMethods;
+
+        InitResourceClasses();
         return true;
     }();
     (void)initialized;
@@ -1402,6 +1420,15 @@ extern "C" const Win32D3D9Backend* Win32D3D9_Backend() { return Backend(); }
 extern "C" std::uint32_t Win32D3D9_FrameCount() {
     std::lock_guard<std::mutex> lock(g_backendMutex);
     return g_frames;
+}
+
+extern "C" std::uint32_t Win32D3D9_DrawCalls() { return g_drawCalls; }
+extern "C" std::uint32_t Win32D3D9_DrawnVertices() { return g_drawnVertices; }
+extern "C" void Win32D3D9_ResetCounters() {
+    std::lock_guard<std::mutex> lock(g_backendMutex);
+    g_frames = 0;
+    g_drawCalls = 0;
+    g_drawnVertices = 0;
 }
 
 // ---------------------------------------------------------------------------

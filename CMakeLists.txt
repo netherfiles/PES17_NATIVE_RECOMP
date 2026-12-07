@@ -90,6 +90,15 @@ else()
  target_compile_options(pes17_d3d9_guest_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_d3d9_guest_test PRIVATE pthread dl)
 
+ # Direct3D 9: caminho de desenho (FVF, buffers, texturas, DrawPrimitive)
+ add_executable(pes17_d3d9_draw_test
+  tests/win32/test_d3d9_draw.cpp
+  runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp)
+ target_include_directories(pes17_d3d9_draw_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
+ target_compile_options(pes17_d3d9_draw_test PRIVATE -Wall -Wextra -Wpedantic)
+ target_link_libraries(pes17_d3d9_draw_test PRIVATE pthread dl)
+
  # DirectInput 8: DirectInput8Create, registro de dispositivos e EnumDevices
  add_executable(pes17_dinput8_guest_test
   tests/win32/test_dinput8_guest.cpp

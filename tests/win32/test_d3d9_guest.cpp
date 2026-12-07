@@ -271,7 +271,10 @@ int main() {
     CHECK(Call(device, 45, {2u, matrixOut}).eax == kD3D_OK &&
           std::memcmp(Win32_GuestToHost(matrixOut), identity, sizeof identity) == 0,
           "GetTransform devolve a mesma matriz");
-    CHECK(Call(device, 44, {256u, matrix}).eax == kD3DERR_INVALIDCALL, "SetTransform recusa estado > 255");
+    CHECK(Call(device, 44, {256u, matrix}).eax == kD3D_OK, "SetTransform aceita D3DTS_WORLD (256)");
+    CHECK(Call(device, 44, {259u, matrix}).eax == kD3D_OK, "SetTransform aceita D3DTS_WORLD3 (259)");
+    CHECK(Call(device, 44, {260u, matrix}).eax == kD3DERR_INVALIDCALL,
+          "SetTransform recusa estado fora de 0..259");
 
     CHECK(Call(device, 57, {7u, 1u}).eax == kD3D_OK, "SetRenderState guarda ZENABLE");
     const std::uint32_t stateOut = kBase + 0x13900u;
@@ -305,9 +308,9 @@ int main() {
           "backbuffer foi redimensionado apos Reset");
     Call(backbuffer, 7, {});
 
-    // Slot nao implementado: E_NOTIMPL, nunca sucesso falso
-    CHECK(Call(device, 23, {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}).eax == 0x80004001u,
-          "CreateTexture (sem implementacao) devolve E_NOTIMPL");
+    // Backend sem recursos: CreateTexture recusa honestamente (nunca objeto falso)
+    CHECK(Call(device, 23, {64u, 64u, 1u, 0u, 22u, 0u, outDevice}).eax == 0x8876086Au,
+          "CreateTexture sem suporte de recursos devolve D3DERR_NOTAVAILABLE");
 
     // Ciclo de vida. O teste devolve antes as referencias que obteve dos filhos
     // (GetSwapChain/GetBackBuffer), como faria o jogo.

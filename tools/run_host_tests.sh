@@ -61,6 +61,10 @@ run_test pes17_d3d9_guest_test \
   tests/win32/test_d3d9_guest.cpp runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
 
+run_test pes17_d3d9_draw_test \
+  tests/win32/test_d3d9_draw.cpp runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp \
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
+
 run_test pes17_dinput8_guest_test \
   tests/win32/test_dinput8_guest.cpp runtime/win32/dinput8_guest.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp

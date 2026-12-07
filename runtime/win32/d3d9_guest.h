@@ -73,6 +73,34 @@ struct D3DADAPTER_IDENTIFIER9 {
 static_assert(sizeof(D3DADAPTER_IDENTIFIER9) == 1088, "D3DADAPTER_IDENTIFIER9");
 
 // ---------------------------------------------------------------------------
+// Vertice canonico: o FVF do D3D9 e decodificado no runtime e o backend
+// recebe sempre posicao/cor/uv, sem precisar conhecer os codigos FVF.
+// ---------------------------------------------------------------------------
+struct Win32D3D9Vertex {
+    float x, y, z, w;
+    float r, g, b, a;
+    float u, v;
+};
+
+struct Win32D3D9TextureDesc {
+    std::uint32_t width = 0, height = 0, levels = 1;
+    std::uint32_t format = 0, usage = 0, pool = 0;
+};
+
+struct Win32D3D9DrawPacket {
+    const Win32D3D9Vertex* vertices = nullptr;
+    std::uint32_t vertexCount = 0;
+    const std::uint32_t* indices = nullptr;   // nullptr => nao indexado
+    std::uint32_t indexCount = 0;
+    std::uint32_t primitiveType = 4;          // D3DPT_TRIANGLELIST
+    const float* worldViewProj = nullptr;     // 16 floats, row-major (v * M)
+    void* texture = nullptr;                  // handle opaco do backend
+    std::uint32_t alphaBlend = 0, srcBlend = 5, dstBlend = 6, cullMode = 3;
+    std::uint32_t zEnable = 1, zWrite = 1, lighting = 1;
+    float minZ = 0.0f, maxZ = 1.0f;
+};
+
+// ---------------------------------------------------------------------------
 // Backend grafico. Um backend implementa a swapchain e a apresentacao.
 // ---------------------------------------------------------------------------
 struct Win32D3D9Backend {
@@ -92,12 +120,25 @@ struct Win32D3D9Backend {
                           std::uint32_t stencil, const D3DRECT9* rects, std::uint32_t count) = nullptr;
     std::int32_t (*present)(void* device, const D3DRECT9* src, const D3DRECT9* dst,
                             std::uint32_t hwnd, const void* dirty) = nullptr;
+    // Recursos e desenho. Opcionais: sem eles o device devolve
+    // D3DERR_NOTAVAILABLE em CreateTexture/CreateVertexBuffer/Draw*.
+    // desc->levels recebe de volta quantos niveis o backend realmente alocou.
+    void* (*createTexture)(void* device, Win32D3D9TextureDesc* desc, std::int32_t* outHr) = nullptr;
+    std::int32_t (*uploadTexture)(void* device, void* texture, std::uint32_t level, const void* pixels,
+                                  std::uint32_t pitch, std::uint32_t width, std::uint32_t height,
+                                  std::uint32_t format) = nullptr;
+    void (*destroyTexture)(void* device, void* texture) = nullptr;
+    std::int32_t (*draw)(void* device, const Win32D3D9DrawPacket* packet) = nullptr;
 };
 
 extern "C" void Win32D3D9_RegisterBackend(const Win32D3D9Backend* backend);
 extern "C" const Win32D3D9Backend* Win32D3D9_Backend();
 // Contadores reais do caminho de apresentacao (para testes e relatorio).
 extern "C" std::uint32_t Win32D3D9_FrameCount();
+// Contadores reais do caminho de desenho (provam que comandos chegaram ao backend).
+extern "C" std::uint32_t Win32D3D9_DrawCalls();
+extern "C" std::uint32_t Win32D3D9_DrawnVertices();
+extern "C" void Win32D3D9_ResetCounters();
 
 // IIDs (d3d9.h)
 extern const std::uint8_t kIID_IUnknown[16];
