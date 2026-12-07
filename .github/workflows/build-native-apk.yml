@@ -6,7 +6,18 @@ on:
 permissions:
   contents: read
 jobs:
+  # Portao de regressao: o APK so e gerado se os testes de host passarem.
+  host-tests:
+    name: Host regression tests (x86-64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run host tests
+        run: bash tools/run_host_tests.sh
+
   build-apk:
+    needs: host-tests
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
