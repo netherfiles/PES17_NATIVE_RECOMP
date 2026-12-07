@@ -1,7 +1,7 @@
 name: Build Native Recompiler APK
 on:
   push:
-    branches: [native-android-recompiler]
+    branches: [native-android-recompiler, batman-compat-experiment]
   workflow_dispatch:
 permissions:
   contents: read

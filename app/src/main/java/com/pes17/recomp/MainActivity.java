@@ -23,6 +23,7 @@ public class MainActivity extends Activity {
     public native boolean initRuntime();
     public native String runRecompiledSmokeTest();
     public native String loadPeExecutable(String executablePath);
+    public native String prepareBatWorkingDirectory(String batPath);
     public native boolean findRecompiledFunction(int address);
     public native boolean dispatchCall(int target);
     public native int getEax();
@@ -55,6 +56,8 @@ public class MainActivity extends Activity {
         smokeButton.setOnClickListener(v -> runSmokeTest());
         Button loadPeButton = new Button(this); loadPeButton.setText("Carregar PE (loader)"); root.addView(loadPeButton);
         loadPeButton.setOnClickListener(v -> runLoadPe());
+        Button batButton = new Button(this); batButton.setText("Preparar diretório BAT (PES 2017)"); root.addView(batButton);
+        batButton.setOnClickListener(v -> runPrepareBat());
         output = new TextView(this); output.setTextColor(0xFFE5EDF5); output.setTextSize(13);
         output.setTextIsSelectable(true); output.setPadding(0, 24, 0, 24);
         boolean runtimeOk = initRuntime();
@@ -118,6 +121,27 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> output.setText(result));
             } catch (Throwable e) {
                 Log.e("PES17", "Falha no loader PE", e);
+                runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
+            }
+        }).start();
+    }
+    private void runPrepareBat() {
+        if (selectedExe == null) { output.setText("Selecione o executável/BAT primeiro."); return; }
+        new Thread(() -> {
+            try {
+                File input = new File(getCacheDir(), "PES2017.bat");
+                if (!input.exists()) {
+                    try (InputStream in = getContentResolver().openInputStream(selectedExe);
+                         FileOutputStream out = new FileOutputStream(input)) {
+                        if (in == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
+                        byte[] buffer = new byte[1024 * 1024]; int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                }
+                String result = prepareBatWorkingDirectory(input.getAbsolutePath());
+                runOnUiThread(() -> output.setText(result));
+            } catch (Throwable e) {
+                Log.e("PES17", "Falha na preparacao BAT", e);
                 runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
             }
         }).start();

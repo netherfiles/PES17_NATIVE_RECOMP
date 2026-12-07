@@ -9,6 +9,7 @@
 #include "pe/pe_image.h"
 #include "pe/pe_loader.h"
 #include "win32/win32_bridge.h"
+#include "bat/bat_initializer.h"
 extern "C" std::uint32_t Win32_ResolveImport(const char* dll, const char* name);
 
 namespace pes17::android {
@@ -136,6 +137,17 @@ std::string loadPeExecutable(const std::string& path) {
     report += std::string("allImportsResolved: ") + (res.allImportsResolved ? "true" : "false") + "\n";
     for (const auto& e : res.errors) report += std::string("erro: ") + e + "\n";
     // List up to 10 unresolved DLLs summary
+    return report;
+}
+
+std::string prepareBatWorkingDirectory(const std::string& batPath) {
+    pes17::bat::BatPlan plan = pes17::bat::loadBatFile(batPath);
+    std::string err;
+    bool ok = pes17::bat::prepareWorkingDirectory(plan, &err);
+    std::string report = pes17::bat::renderReport(plan);
+    if (!ok) report += std::string("PREP ERROR: ") + err + "\n";
+    else report += "PREP: OK\n";
+    report += "launch: " + pes17::bat::buildLaunchCommand(plan) + "\n";
     return report;
 }
 

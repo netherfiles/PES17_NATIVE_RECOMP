@@ -1,3 +1,15 @@
+option(PES17_BATMAN_COMPAT "Build experimental Batman compatibility host library" OFF)
+
+if(PES17_BATMAN_COMPAT)
+  file(GLOB PES17_BATMAN_HOST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/compat/batman/host/*.c")
+  list(FILTER PES17_BATMAN_HOST_SOURCES EXCLUDE REGEX ".*/(d3d9_dxvk|hlsl_vkd3d|openal|pe|pe_builtin|pe_images)\\.c$")
+  add_library(pes17_batman_compat STATIC ${PES17_BATMAN_HOST_SOURCES})
+  target_include_directories(pes17_batman_compat PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/compat/batman
+    ${CMAKE_CURRENT_SOURCE_DIR}/compat/batman/runtime
+    ${CMAKE_CURRENT_SOURCE_DIR}/compat/batman/host)
+endif()
+
 cmake_minimum_required(VERSION 3.22)
 project(pes17_native_recomp VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -20,7 +32,7 @@ set(PES17_RUNTIME_SOURCES
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
  runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp
  runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
- runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp)
+ runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/bat/bat_initializer.cpp)
 if(NOT DEFINED PES17_BUILD_COMMIT)
  set(PES17_BUILD_COMMIT "local")
 endif()

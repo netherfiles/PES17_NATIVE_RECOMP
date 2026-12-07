@@ -31,4 +31,7 @@ std::uint32_t currentEsp();
 // Carrega um executável PE32 em memória guest e retorna relatório textual.
 std::string loadPeExecutable(const std::string& path);
 
+// Prepara o diretório de trabalho a partir de um arquivo BAT do PES 2017.
+std::string prepareBatWorkingDirectory(const std::string& batPath);
+
 } // namespace pes17::android
