@@ -20,6 +20,12 @@ public class MainActivity extends Activity {
     private Uri selectedExe;
     public native String getNativeMessage();
     public native String analyzeExecutable(String executablePath, String outputDirectory);
+    public native boolean initRuntime();
+    public native String runRecompiledSmokeTest();
+    public native boolean findRecompiledFunction(int address);
+    public native boolean dispatchCall(int target);
+    public native int getEax();
+    public native int getEsp();
     static { System.loadLibrary("pes17"); }
 
     @Override protected void onCreate(Bundle state) {
@@ -44,9 +50,12 @@ public class MainActivity extends Activity {
         analyzeButton = new Button(this); analyzeButton.setText("Analisar e recompilar funções");
         analyzeButton.setEnabled(false); root.addView(analyzeButton);
         analyzeButton.setOnClickListener(v -> runAnalysis());
+        Button smokeButton = new Button(this); smokeButton.setText("Executar smoke test da funcao recompilada 0x033743bc"); root.addView(smokeButton);
+        smokeButton.setOnClickListener(v -> runSmokeTest());
         output = new TextView(this); output.setTextColor(0xFFE5EDF5); output.setTextSize(13);
         output.setTextIsSelectable(true); output.setPadding(0, 24, 0, 24);
-        output.setText("Runtime: " + getNativeMessage() + "\nSelecione o executável original do PES 2017.");
+        boolean runtimeOk = initRuntime();
+        output.setText("Runtime: " + getNativeMessage() + "\nInicializacao do runtime Android: " + (runtimeOk ? "OK" : "FALHOU") + "\nSelecione o executável original do PES 2017.");
         ScrollView scroll = new ScrollView(this); scroll.addView(output);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(root);
     }
@@ -76,6 +85,17 @@ public class MainActivity extends Activity {
                 Log.e("PES17", "Falha na análise", e);
                 runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
             } finally { runOnUiThread(() -> analyzeButton.setEnabled(selectedExe != null)); }
+        }).start();
+    }
+    private void runSmokeTest() {
+        new Thread(() -> {
+            try {
+                String result = runRecompiledSmokeTest();
+                runOnUiThread(() -> output.setText(result));
+            } catch (Throwable e) {
+                Log.e("PES17", "Falha no smoke test", e);
+                runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
+            }
         }).start();
     }
 }

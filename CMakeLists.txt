@@ -28,7 +28,7 @@ if(NOT DEFINED PES17_BUILD_RUN_ID)
  set(PES17_BUILD_RUN_ID "local")
 endif()
 if(ANDROID)
- add_library(pes17 SHARED jni_bridge.cpp runtime/android/native_analyzer.cpp ${PES17_RUNTIME_SOURCES})
+ add_library(pes17 SHARED jni_bridge.cpp runtime/android/native_analyzer.cpp runtime/android/runtime_bridge.cpp generated/functions/pes17_fn_033743bc.cpp ${PES17_RUNTIME_SOURCES})
  # Generated sources include "runtime/..." paths, so the project root must be an include dir.
  target_include_directories(pes17 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/runtime/win32)
  target_compile_definitions(pes17 PRIVATE

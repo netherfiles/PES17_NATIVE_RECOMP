@@ -2,11 +2,14 @@
 #include <exception>
 #include <string>
 #include "android/native_analyzer.h"
+#include "runtime/android/runtime_bridge.h"
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pes17_recomp_MainActivity_getNativeMessage(JNIEnv* env, jobject) {
     const std::string message = "PES17 Native Recompiler | ARM64 host | Capstone x86-32";
     return env->NewStringUTF(message.c_str());
 }
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pes17_recomp_MainActivity_analyzeExecutable(JNIEnv* env, jobject, jstring executablePath, jstring outputDirectory) {
     if (!executablePath || !outputDirectory) return env->NewStringUTF("Erro: caminho vazio.");
@@ -27,4 +30,35 @@ Java_com_pes17_recomp_MainActivity_analyzeExecutable(JNIEnv* env, jobject, jstri
         const std::string message = std::string("Falha nativa: ") + e.what();
         return env->NewStringUTF(message.c_str());
     } catch (...) { return env->NewStringUTF("Falha nativa desconhecida."); }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pes17_recomp_MainActivity_initRuntime(JNIEnv*, jobject) {
+    return pes17::android::initRuntime() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pes17_recomp_MainActivity_runRecompiledSmokeTest(JNIEnv* env, jobject) {
+    const std::string result = pes17::android::runRecompiledSmokeTest();
+    return env->NewStringUTF(result.c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pes17_recomp_MainActivity_findRecompiledFunction(JNIEnv*, jobject, jint address) {
+    return pes17::android::findRecompiledFunction(static_cast<std::uint32_t>(address)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pes17_recomp_MainActivity_dispatchCall(JNIEnv*, jobject, jint target) {
+    return pes17::android::dispatchCall(static_cast<std::uint32_t>(target)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_pes17_recomp_MainActivity_getEax(JNIEnv*, jobject) {
+    return static_cast<jint>(pes17::android::currentEax());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_pes17_recomp_MainActivity_getEsp(JNIEnv*, jobject) {
+    return static_cast<jint>(pes17::android::currentEsp());
 }

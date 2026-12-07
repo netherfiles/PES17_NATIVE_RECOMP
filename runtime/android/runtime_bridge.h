@@ -1,0 +1,31 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+#include "execution/machine_state.h"
+
+namespace pes17::android {
+
+// Inicializa o runtime global (MachineState) com a arena de memória guest.
+// Idempotente: chamadas subsequentes não recriam o estado.
+bool initRuntime(std::uint32_t memoryBase = 0x00400000u,
+                 std::size_t memorySize = 0x05000000u);
+
+// Ponteiro para o MachineState global (nullptr se não inicializado).
+pes17::execution::MachineState* machineState();
+
+// Executa o smoke test da função recompilada 0x033743bc e retorna relatório textual.
+std::string runRecompiledSmokeTest();
+
+// Consulta o registry de funções recompiladas.
+bool findRecompiledFunction(std::uint32_t address);
+
+// Dispara DispatchCall sobre o estado global.
+bool dispatchCall(std::uint32_t target);
+
+std::uint32_t currentEax();
+std::uint32_t currentEsp();
+
+} // namespace pes17::android
