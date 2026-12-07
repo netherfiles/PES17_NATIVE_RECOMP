@@ -12,10 +12,20 @@
 #include <cstring>
 
 extern "C" void* Win32_GuestToHost(std::uint32_t guestAddress);
+extern "C" bool Win32_InGuestRange(std::uint32_t address);
 
 static bool matrix_access(std::uint32_t address, std::uint32_t size, bool write) {
     (void)write;
-    return address != 0; // validação mínima; memória guest mapeada
+    if (address == 0) return false;
+    if (size == 0) return true;
+    if (!Win32_InGuestRange(address)) return false;
+    // ensure the whole region stays inside the guest window
+    if (static_cast<std::uint64_t>(address) + size > /*guestHi*/ 0) {
+        // best-effort: require last byte in range
+        if (!Win32_InGuestRange(address + size - 1)) return false;
+    }
+    void* p = Win32_GuestToHost(address);
+    return p != nullptr;
 }
 
 std::uint32_t D3DXMatrixInverse_Batman(std::uint32_t out, std::uint32_t determinant, std::uint32_t source) {

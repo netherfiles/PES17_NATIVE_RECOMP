@@ -23,6 +23,8 @@ bool InGuestRange(std::uint32_t address) {
         static_cast<std::uint64_t>(address) < g_guestHi;
 }
 
+extern "C" bool Win32_InGuestRange(std::uint32_t address) { return InGuestRange(address); }
+
 } // namespace
 
 extern "C" void Win32_ConfigureGuestMemory(
