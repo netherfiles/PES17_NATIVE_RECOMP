@@ -50,6 +50,16 @@ int main(int argc, char** argv) {
     }
     std::printf("  imports resolved   = %zu\n", resolved);
     std::printf("  imports unresolved = %zu\n", unresolved);
+
+    auto readiness = pes17::pe::evaluateEntryPointReadiness(res);
+    std::printf("  entryPoint canExecute = %s\n", readiness.canExecute ? "true" : "false");
+    std::printf("  essential unresolved  = %zu\n", readiness.unresolvedEssential);
+    if (!readiness.canExecute) {
+        if (readiness.blockerByOrdinal)
+            std::printf("  first blocker         = %s!ordinal#%u\n", readiness.blockerDll.c_str(), readiness.blockerOrdinal);
+        else
+            std::printf("  first blocker         = %s!%s\n", readiness.blockerDll.c_str(), readiness.blockerName.c_str());
+    }
     // Show first few unresolved
     int shown = 0;
     for (const auto& im : res.imports) {
@@ -73,6 +83,8 @@ int main(int argc, char** argv) {
     if (res.entryPoint != 0x00400000u + 0x043d6000u) ++failures;
     if (res.sections.size() != 14) ++failures;
     if (res.imports.empty()) ++failures;
+    // Com dependências essenciais pendentes o portão deve recusar a execução.
+    if (readiness.canExecute) ++failures;
     std::printf("  basic checks       = %s\n", failures == 0 ? "PASS" : "FAIL");
     return failures == 0 ? 0 : 10;
 }

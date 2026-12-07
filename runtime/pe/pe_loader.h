@@ -39,6 +39,19 @@ struct PeLoadResult {
     std::string error; // primary error
 };
 
+struct EntryPointReadiness {
+    bool canExecute = false;
+    bool blockerByOrdinal = false;
+    std::uint16_t blockerOrdinal = 0;
+    std::string blockerDll;
+    std::string blockerName;
+    std::size_t unresolvedEssential = 0;
+};
+
+// Decide se o EntryPoint pode ser executado. Só retorna canExecute=true se
+// todas as DLLs essenciais do caminho de inicialização estiverem resolvidas.
+EntryPointReadiness evaluateEntryPointReadiness(const PeLoadResult& result);
+
 class PeLoader {
 public:
     // Resolver returns a thunk address (or 0 if unsupported).

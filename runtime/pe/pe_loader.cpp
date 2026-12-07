@@ -1,6 +1,7 @@
 #include "pe_loader.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <string>
 
@@ -251,6 +252,35 @@ PeLoadResult PeLoader::load(const PeImage& pe,
     }
     (void)importDirSize;
     return result;
+}
+
+EntryPointReadiness evaluateEntryPointReadiness(const PeLoadResult& result) {
+    // DLLs cuja ausência impede a inicialização real do PES 2017.
+    static const char* kEssential[] = {
+        "kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll",
+        "d3d9.dll", "dinput8.dll", "dsound.dll", "msvcr100.dll"
+    };
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return s;
+    };
+
+    EntryPointReadiness out;
+    for (const auto& imp : result.imports) {
+        const std::string dll = lower(imp.dll);
+        bool essential = false;
+        for (const char* e : kEssential) if (dll == e) { essential = true; break; }
+        if (!essential || imp.thunk != 0) continue;
+        if (out.unresolvedEssential == 0) {
+            out.blockerDll = imp.dll;
+            out.blockerName = imp.name;
+            out.blockerByOrdinal = imp.byOrdinal;
+            out.blockerOrdinal = imp.ordinal;
+        }
+        ++out.unresolvedEssential;
+    }
+    out.canExecute = result.success && result.entryPoint != 0 && out.unresolvedEssential == 0;
+    return out;
 }
 
 } // namespace pes17::pe
