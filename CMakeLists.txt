@@ -32,7 +32,7 @@ set(PES17_RUNTIME_SOURCES
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
  runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp
  runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
- runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/bat/bat_initializer.cpp)
+ runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_com.cpp runtime/bat/bat_initializer.cpp)
 if(NOT DEFINED PES17_BUILD_COMMIT)
  set(PES17_BUILD_COMMIT "local")
 endif()
@@ -60,8 +60,8 @@ else()
 
  add_executable(pes17_pe_loader_test
   runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/pe_loader_test.cpp
-  runtime/execution/machine_state.cpp
-  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp)
+  runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_com.cpp)
  target_include_directories(pes17_pe_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_pe_loader_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_pe_loader_test PRIVATE capstone pthread dl)
@@ -72,4 +72,13 @@ else()
  target_include_directories(pes17_win32_find_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_win32_find_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_win32_find_test PRIVATE pthread dl)
+
+ # Ponte COM guest -> host (vtable, AddRef/Release, heap guest, thunk de slot)
+ add_executable(pes17_com_bridge_test
+  tests/win32/test_com_bridge.cpp
+  runtime/win32/win32_com.cpp runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp)
+ target_include_directories(pes17_com_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
+ target_compile_options(pes17_com_bridge_test PRIVATE -Wall -Wextra -Wpedantic)
+ target_link_libraries(pes17_com_bridge_test PRIVATE pthread dl)
+
 endif()
