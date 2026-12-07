@@ -20,7 +20,7 @@ set(PES17_RUNTIME_SOURCES
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
  runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp
  runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
- runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_bridge.cpp)
+ runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp)
 if(NOT DEFINED PES17_BUILD_COMMIT)
  set(PES17_BUILD_COMMIT "local")
 endif()
@@ -49,7 +49,7 @@ else()
  add_executable(pes17_pe_loader_test
   runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/pe_loader_test.cpp
   runtime/execution/machine_state.cpp
-  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_bridge.cpp)
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp)
  target_include_directories(pes17_pe_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_pe_loader_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_pe_loader_test PRIVATE capstone pthread dl)

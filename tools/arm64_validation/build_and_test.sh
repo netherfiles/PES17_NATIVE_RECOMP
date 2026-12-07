@@ -125,6 +125,7 @@ runtime_sources=(
     runtime/ir/operand.cpp
     runtime/win32/win32_stubs.cpp
     runtime/win32/win32_file_stubs.cpp
+    runtime/win32/crt_stubs.cpp
     runtime/win32/win32_bridge.cpp
 )
 echo "== compilando ${#runtime_sources[@]} fontes do runtime"
