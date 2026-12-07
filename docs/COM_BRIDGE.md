@@ -125,3 +125,69 @@ resolvidos: 159; primeiro bloqueio `advapi32.dll!ConvertSidToStringSidW`.
    `Acquire/GetDeviceState/Poll`.
 3. Reduzir os 159 imports essenciais (advapi32, msvcr100, d3d9, dinput8) para
    liberar o EntryPoint.
+
+## Backend EGL + OpenGL ES 3.2 real (`runtime/android/gles_backend.*`)
+
+O backend deixa de ser ausente no Android: `Pes17Gles_Initialize(ANativeWindow*)`
+cria display EGL, escolhe config ES3 (RGBA8/depth24/stencil8), cria contexto
+ES3, surface de janela (ou pbuffer) e `eglMakeCurrent`. `Pes17Gles_Backend()`
+registra o backend no runtime D3D9; `CreateDevice` passa a criar um FBO RGBA8 +
+depth24 do tamanho do backbuffer pedido.
+
+- Capacidades: `BuildCaps()` consulta `GL_MAX_TEXTURE_SIZE`,
+  `GL_MAX_VERTEX_ATTRIBS`, `GL_MAX_VERTEX_UNIFORM_VECTORS`,
+  `GL_MAX_TEXTURE_IMAGE_UNITS`, `GL_MAX_VIEWPORT_DIMS` e monta o blob de 304
+  bytes do D3DCAPS9. `PixelShaderVersion = 0` (somente pipeline fixo, sem
+  fingir shader). Renderer/vendor/version do driver vão para o log e para o
+  texto de status no app.
+- Apresentação: `Clear` limpa o FBO; `Present` faz `glBlitFramebuffer`
+  preservando proporção (letterbox) e `eglSwapBuffers`; contador
+  `Pes17Gles_Presents()`.
+- Perda de contexto: `eglSwapBuffers` que falha marca o contexto perdido e
+  devolve `D3DERR_DEVICELOST`; `surfaceDestroyed` faz o mesmo. Nova surface
+  (`nativeGlesResize`) recria surface/FBO e libera o device.
+- Erros: cada falha EGL/GL vira texto de status (`EglErrorName`,
+  `GlesErrorName`) e `__android_log_print`; nunca há sucesso silencioso.
+- Sem Adreno/Turnip: nada de extensão específica é assumido. DXT só é aceita
+  se `EXT_texture_compression_s3tc` estiver na lista de formatos comprimidos
+  do driver; caso contrário `D3DERR_NOTAVAILABLE`.
+
+### Caminho de desenho (`runtime/win32/d3d9_draw.inc`)
+
+`IDirect3DTexture9` (22 slots), `IDirect3DVertexBuffer9` e
+`IDirect3DIndexBuffer9` (13 cada) são objetos COM reais com memória guest:
+`Lock/Unlock` devolvem ponteiros guest válidos; `Texture::UnlockRect` envia os
+pixels ao backend (com o formato D3D original) e `GetSurfaceLevel` compartilha
+essa memória.
+
+No device, passaram a ser reais: `CreateTexture` (23), `CreateVertexBuffer`
+(26), `CreateIndexBuffer` (27), `DrawPrimitive` (81), `DrawIndexedPrimitive`
+(82), `DrawPrimitiveUP` (83) e `DrawIndexedPrimitiveUP` (84). O runtime
+decodifica o FVF (`XYZ`/`XYZRHW`, `DIFFUSE`, `TEX1`, ignorando normais com
+stride correto), compõe `World * View * Projection` (com transforms 256..259),
+resolve índices com `BaseVertexIndex` e entrega ao backend um
+`Win32D3D9DrawPacket` canônico (posição/cor/uv, índices, matriz, textura,
+blend/z/cull). O backend GLES usa um shader ES3 mínimo e um VBO de streaming.
+
+Estados propagados por draw: `ZENABLE`, `ZWRITEENABLE`, `CULLMODE`,
+`ALPHABLENDENABLE`, `SRCBLEND`, `DSTBLEND`, viewport, textura do estágio 0.
+`DrawPrimitive*` sem FVF, sem stream ou com índice fora do intervalo devolve
+`D3DERR_INVALIDCALL`; sem backend de desenho, `D3DERR_NOTAVAILABLE`.
+
+Ainda não implementado (honesto): render targets/depth-stencil surfaces,
+shaders de vértice/pixel, state blocks, queries, mipmaps, multitextura
+(estágio 0 apenas) e `GetNPatchMode`. Sem esses caminhos, um jogo que dependa
+de shaders não renderiza: o próximo bloqueio é exatamente esse.
+
+### Como validar no Galaxy S24 FE (Xclipse)
+
+1. Instalar o APK e abrir o app.
+2. Tocar em **Testar backend GLES 3.2 (EGL)**: a `SurfaceView` aparece e o
+   status mostra o renderer/vendor/versão reais do driver (ex.: Xclipse) ou o
+   erro EGL exato.
+3. Tocar em **Limpar + apresentar 1 frame**: aparece uma cor sólida e o
+   contador `presents` sobe. Isso prova EGL/GLES/surface/swap na GPU real —
+   **não** é conteúdo do PES.
+4. Para o primeiro frame do jogo ainda faltam: execução do EntryPoint
+   (portão ativo), imports essenciais e o caminho de shaders/recursos usado
+   pelo PES.
