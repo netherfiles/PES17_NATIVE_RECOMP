@@ -15,9 +15,11 @@ import java.io.InputStream;
 
 public class MainActivity extends Activity {
     private static final int PICK_EXE = 1701;
+    private static final int PICK_BAT = 1702;
     private TextView output;
     private Button analyzeButton;
     private Uri selectedExe;
+    private Uri selectedBat;
     public native String getNativeMessage();
     public native String analyzeExecutable(String executablePath, String outputDirectory);
     public native boolean initRuntime();
@@ -49,6 +51,11 @@ public class MainActivity extends Activity {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*"); startActivityForResult(i, PICK_EXE);
         });
+        Button chooseBat = new Button(this); chooseBat.setText("Selecionar BAT do PES 2017"); root.addView(chooseBat);
+        chooseBat.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*"); startActivityForResult(i, PICK_BAT);
+        });
         analyzeButton = new Button(this); analyzeButton.setText("Analisar e recompilar funções");
         analyzeButton.setEnabled(false); root.addView(analyzeButton);
         analyzeButton.setOnClickListener(v -> runAnalysis());
@@ -70,6 +77,10 @@ public class MainActivity extends Activity {
         if (requestCode == PICK_EXE && resultCode == RESULT_OK && data != null) {
             selectedExe = data.getData(); analyzeButton.setEnabled(selectedExe != null);
             output.setText("Executável selecionado:\n" + selectedExe + "\nToque em Analisar.");
+        }
+        if (requestCode == PICK_BAT && resultCode == RESULT_OK && data != null) {
+            selectedBat = data.getData();
+            output.setText("BAT selecionado:\n" + selectedBat + "\nToque em Preparar diretório BAT.");
         }
     }
     private void runAnalysis() {
@@ -126,12 +137,12 @@ public class MainActivity extends Activity {
         }).start();
     }
     private void runPrepareBat() {
-        if (selectedExe == null) { output.setText("Selecione o executável/BAT primeiro."); return; }
+        if (selectedBat == null) { output.setText("Selecione o arquivo BAT primeiro."); return; }
         new Thread(() -> {
             try {
                 File input = new File(getCacheDir(), "PES2017.bat");
                 if (!input.exists()) {
-                    try (InputStream in = getContentResolver().openInputStream(selectedExe);
+                    try (InputStream in = getContentResolver().openInputStream(selectedBat);
                          FileOutputStream out = new FileOutputStream(input)) {
                         if (in == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
                         byte[] buffer = new byte[1024 * 1024]; int n;

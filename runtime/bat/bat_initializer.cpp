@@ -72,10 +72,22 @@ BatOperation classifyOperation(const std::string& line) {
     static const char* winSpecific[] = {
         "taskkill", "tasklist", "sc", "net", "reg", "regedit", "regsvr32",
         "services.msc", "powercfg", "bcdedit", "sfc", "dism", "shutdown",
-        "start", "explorer", "cmd", "pause", "cls"
+        "explorer", "cmd", "pause", "cls"
     };
     for (const char* w : winSpecific) {
         if (cmd == w) { op.windowsSpecific = true; }
+    }
+    // "start" may launch the game: treat as essential launch, not discardable.
+    if (cmd == "start") {
+        std::string lowline = lower(t);
+        if (lowline.find("pes2017") != std::string::npos || lowline.find(".exe") != std::string::npos) {
+            op.windowsSpecific = false;
+            op.essential = true;
+            op.safeOnAndroid = true;
+            op.adapted = "adapt: launch game via start (record only, no direct exec)";
+        } else {
+            op.windowsSpecific = true;
+        }
     }
 
     // Essential safe commands
@@ -160,18 +172,18 @@ BatPlan loadBatFile(const std::string& batPath) {
 
 bool prepareWorkingDirectory(const BatPlan& plan, std::string* errorOut) {
     std::error_code ec;
-    fs::create_directories(plan.workingDirectory, ec);
-    if (ec) {
-        if (errorOut) *errorOut = "create_directories failed: " + ec.message();
+    if (!fs::exists(plan.workingDirectory)) {
+        if (errorOut) *errorOut = "working directory does not exist: " + plan.workingDirectory;
         return false;
     }
-    // chdir (best effort)
-    if (fs::exists(plan.workingDirectory)) {
-        fs::current_path(plan.workingDirectory, ec);
-        if (ec) {
-            if (errorOut) *errorOut = "chdir failed: " + ec.message();
-            return false;
-        }
+    if (!fs::is_directory(plan.workingDirectory)) {
+        if (errorOut) *errorOut = "working path is not a directory: " + plan.workingDirectory;
+        return false;
+    }
+    fs::current_path(plan.workingDirectory, ec);
+    if (ec) {
+        if (errorOut) *errorOut = "chdir failed: " + ec.message();
+        return false;
     }
     return true;
 }
