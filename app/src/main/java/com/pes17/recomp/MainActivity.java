@@ -5,7 +5,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -30,6 +33,12 @@ public class MainActivity extends Activity {
     public native boolean dispatchCall(int target);
     public native int getEax();
     public native int getEsp();
+    public native boolean nativeGlesAttach(android.view.Surface surface, int width, int height);
+    public native boolean nativeGlesResize(android.view.Surface surface, int width, int height);
+    public native void nativeGlesDetach();
+    public native String nativeGlesStatus();
+    public native int nativeGlesPresents();
+    public native boolean nativeGlesSelfTest(int argb);
     static { System.loadLibrary("pes17"); }
 
     @Override protected void onCreate(Bundle state) {
@@ -65,6 +74,8 @@ public class MainActivity extends Activity {
         loadPeButton.setOnClickListener(v -> runLoadPe());
         Button batButton = new Button(this); batButton.setText("Preparar diretório BAT (PES 2017)"); root.addView(batButton);
         batButton.setOnClickListener(v -> runPrepareBat());
+        Button glesButton = new Button(this); glesButton.setText("Testar backend GLES 3.2 (EGL)"); root.addView(glesButton);
+        glesButton.setOnClickListener(v -> openGlesDiagnostics());
         output = new TextView(this); output.setTextColor(0xFFE5EDF5); output.setTextSize(13);
         output.setTextIsSelectable(true); output.setPadding(0, 24, 0, 24);
         boolean runtimeOk = initRuntime();
@@ -72,6 +83,53 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); scroll.addView(output);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(root);
     }
+    /**
+     * Diagnostico do backend grafico: cria uma SurfaceView, liga o contexto EGL
+     * (nativeGlesAttach), mostra o status real do driver e permite limpar +
+     * apresentar um frame de cor solida. Esse frame e diagnostico, NAO e
+     * conteudo do PES.
+     */
+    private void openGlesDiagnostics() {
+        final FrameLayout frame = new FrameLayout(this);
+        final SurfaceView view = new SurfaceView(this);
+        frame.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        final TextView status = new TextView(this);
+        status.setTextColor(0xFFFFFFFF);
+        status.setTextSize(11);
+        status.setBackgroundColor(0xB0000000);
+        status.setPadding(24, 12, 24, 12);
+        status.setText("GLES: aguardando surface...");
+        Button selfTest = new Button(this);
+        selfTest.setText("Limpar + apresentar 1 frame (diagnostico)");
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.addView(status);
+        bar.addView(selfTest);
+        FrameLayout.LayoutParams barParams =
+                new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        frame.addView(bar, barParams);
+        selfTest.setOnClickListener(v -> {
+            boolean ok = nativeGlesSelfTest(0xFF1E3A5F);
+            status.setText(nativeGlesStatus() + "\nselfTest=" + ok + " presents=" + nativeGlesPresents());
+        });
+        view.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder holder) {
+                int w = view.getWidth() > 0 ? view.getWidth() : 1280;
+                int h = view.getHeight() > 0 ? view.getHeight() : 720;
+                boolean ok = nativeGlesAttach(holder.getSurface(), w, h);
+                status.setText(nativeGlesStatus() + "\nattach=" + ok);
+            }
+            @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+                boolean ok = nativeGlesResize(holder.getSurface(), w, h);
+                status.setText(nativeGlesStatus() + "\nresize=" + ok);
+            }
+            @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                nativeGlesDetach();
+            }
+        });
+        setContentView(frame);
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PICK_EXE && resultCode == RESULT_OK && data != null) {

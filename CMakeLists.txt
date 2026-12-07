@@ -40,7 +40,7 @@ if(NOT DEFINED PES17_BUILD_RUN_ID)
  set(PES17_BUILD_RUN_ID "local")
 endif()
 if(ANDROID)
- add_library(pes17 SHARED jni_bridge.cpp runtime/android/native_analyzer.cpp runtime/android/runtime_bridge.cpp generated/functions/pes17_fn_033743bc.cpp ${PES17_RUNTIME_SOURCES})
+ add_library(pes17 SHARED jni_bridge.cpp runtime/android/native_analyzer.cpp runtime/android/runtime_bridge.cpp runtime/android/gles_backend.cpp generated/functions/pes17_fn_033743bc.cpp ${PES17_RUNTIME_SOURCES})
  # Generated sources include "runtime/..." paths, so the project root must be an include dir.
  target_include_directories(pes17 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/runtime/win32)
  target_compile_definitions(pes17 PRIVATE
@@ -48,7 +48,7 @@ if(ANDROID)
   PES17_BUILD_RUN_ID="${PES17_BUILD_RUN_ID}")
  target_compile_options(pes17 PRIVATE -Wall -Wextra -Wpedantic)
  target_link_options(pes17 PRIVATE "-Wl,-z,max-page-size=16384")
- target_link_libraries(pes17 PRIVATE capstone log)
+ target_link_libraries(pes17 PRIVATE capstone log android EGL GLESv3)
 else()
  add_executable(pes17_host runtime/main.cpp runtime/core/build_info.cpp ${PES17_RUNTIME_SOURCES}
   runtime/execution/machine_state_test.cpp

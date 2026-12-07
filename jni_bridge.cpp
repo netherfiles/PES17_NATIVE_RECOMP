@@ -1,7 +1,9 @@
 #include <jni.h>
+#include <android/native_window_jni.h>
 #include <exception>
 #include <string>
 #include "android/native_analyzer.h"
+#include "runtime/android/gles_backend.h"
 #include "runtime/android/runtime_bridge.h"
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -93,4 +95,52 @@ Java_com_pes17_recomp_MainActivity_loadPeExecutable(JNIEnv* env, jobject, jstrin
         const std::string message = std::string("Falha nativa: ") + e.what();
         return env->NewStringUTF(message.c_str());
     } catch (...) { return env->NewStringUTF("Falha nativa desconhecida."); }
+}
+// ---------------------------------------------------------------------------
+// Backend grafico GLES/EGL: surface vem do SurfaceView do app.
+// ---------------------------------------------------------------------------
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pes17_recomp_MainActivity_nativeGlesAttach(JNIEnv* env, jobject, jobject surface,
+                                                    jint width, jint height) {
+    if (!surface) return JNI_FALSE;
+    ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
+    if (!window) return JNI_FALSE;
+    const int w = width > 0 ? width : 1280;
+    const int h = height > 0 ? height : 720;
+    const bool ok = Pes17Gles_Initialize(window, w, h);
+    if (ok) Pes17Gles_Backend();   // registra no runtime D3D9
+    ANativeWindow_release(window);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pes17_recomp_MainActivity_nativeGlesResize(JNIEnv* env, jobject, jobject surface,
+                                                    jint width, jint height) {
+    ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    const bool ok = Pes17Gles_OnSurfaceChanged(window, width > 0 ? width : 1280,
+                                               height > 0 ? height : 720);
+    if (window) ANativeWindow_release(window);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_pes17_recomp_MainActivity_nativeGlesDetach(JNIEnv*, jobject) {
+    Pes17Gles_OnSurfaceLost();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pes17_recomp_MainActivity_nativeGlesStatus(JNIEnv* env, jobject) {
+    return env->NewStringUTF(Pes17Gles_Status());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_pes17_recomp_MainActivity_nativeGlesPresents(JNIEnv*, jobject) {
+    return static_cast<jint>(Pes17Gles_Presents());
+}
+
+// Diagnostico: limpa o backbuffer e apresenta um frame. Nao e conteudo do PES;
+// serve para comprovar EGL/surface/swap na GPU real do aparelho.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pes17_recomp_MainActivity_nativeGlesSelfTest(JNIEnv*, jobject, jint argb) {
+    return Pes17Gles_SelfTest(static_cast<std::uint32_t>(argb)) ? JNI_TRUE : JNI_FALSE;
 }
