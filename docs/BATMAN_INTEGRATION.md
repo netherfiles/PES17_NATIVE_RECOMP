@@ -38,3 +38,14 @@ Compiles 47 of 53 host files (excludes game-specific generated includes: d3d9_dx
 - Compare Batman's D3D9/DirectInput/DirectSound host implementations against our pending imports (d3d9, d3dx9_43, dinput8, dsound).
 - Adapt selected functions to our `Win32_RegisterExport`/`GuestThunk` ABI rather than replacing ours.
 - License/credit: GPL-3.0-or-later upstream-derived portions retain their licenses (see `compat/batman/THIRD_PARTY_NOTICES.md`).
+
+## Status of the COM bridge phase (branch `batman-compat-experiment`)
+
+The first COM phase is implemented and tested: guest 32-bit COM bridge on the
+`MachineState` memory, `Direct3DCreate9` → `IDirect3D9` → `CreateDevice` →
+`IDirect3DDevice9` → swapchain/backbuffer/`Present`, and `DirectInput8Create`
+with `EnumDevices`. Details, what is real vs. shim, and the next blockers are
+in [`docs/COM_BRIDGE.md`](COM_BRIDGE.md).
+
+Host tests (7 suites, 154 checks in the new ones) run in CI before the APK is
+built; the APK artifact is only produced when they pass.
