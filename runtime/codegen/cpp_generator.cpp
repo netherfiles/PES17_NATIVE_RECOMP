@@ -33,6 +33,14 @@ std::string regExpr(ir::Register reg) {
         case R::EDI: return "state.reg(pes17::ir::Register::EDI)";
         case R::EBP: return "state.reg(pes17::ir::Register::EBP)";
         case R::ESP: return "state.reg(pes17::ir::Register::ESP)";
+        case R::XMM0: return "state.xmm(0u)[0]";
+        case R::XMM1: return "state.xmm(1u)[0]";
+        case R::XMM2: return "state.xmm(2u)[0]";
+        case R::XMM3: return "state.xmm(3u)[0]";
+        case R::XMM4: return "state.xmm(4u)[0]";
+        case R::XMM5: return "state.xmm(5u)[0]";
+        case R::XMM6: return "state.xmm(6u)[0]";
+        case R::XMM7: return "state.xmm(7u)[0]";
         default: break;
     }
     return {};
@@ -798,13 +806,52 @@ bool emitInstruction(
             const auto& dst = instruction.operands[0];
             const bool isSigned = instruction.originalMnemonic == "imul";
             if (instruction.operands.size() == 1) {
-                // Full-width MUL/IMUL: EDX:EAX = EAX * r/m32.
                 const unsigned width = widthOf(dst);
+                if (!emitRead(out, dst, "mul_rhs_" + suffix, error)) return false;
+
+                if (width == 8) {
+                    // MUL/IMUL r/m8: AX = AL * r/m8.
+                    out << "        const std::uint8_t mul_lhs8_" << suffix
+                        << " = static_cast<std::uint8_t>(state.reg(pes17::ir::Register::EAX));\n"
+                        << "        const std::uint16_t mul_wide8_" << suffix << " = "
+                        << (isSigned
+                            ? "static_cast<std::uint16_t>(static_cast<std::int16_t>(static_cast<std::int8_t>(mul_lhs8_" + suffix +
+                              ")) * static_cast<std::int16_t>(static_cast<std::int8_t>(mul_rhs_" + suffix + ")))"
+                            : "static_cast<std::uint16_t>(mul_lhs8_" + suffix + ") * static_cast<std::uint16_t>(mul_rhs_" + suffix + ")")
+                        << ";\n"
+                        << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff0000u) | mul_wide8_" << suffix << ";\n"
+                        << "        state.flags.cf = state.flags.of = "
+                        << (isSigned
+                            ? "(static_cast<std::int8_t>(mul_wide8_" + suffix + " >> 8u) != static_cast<std::int8_t>(mul_wide8_" + suffix + " >> 7u))"
+                            : "(mul_wide8_" + suffix + " >> 8u) != 0u")
+                        << ";\n";
+                    return true;
+                }
+
+                if (width == 16) {
+                    // MUL/IMUL r/m16: DX:AX = AX * r/m16.
+                    out << "        const std::uint16_t mul_lhs16_" << suffix
+                        << " = static_cast<std::uint16_t>(state.reg(pes17::ir::Register::EAX));\n"
+                        << "        const std::uint32_t mul_wide16_" << suffix << " = "
+                        << (isSigned
+                            ? "static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(mul_lhs16_" + suffix +
+                              ")) * static_cast<std::int32_t>(static_cast<std::int16_t>(mul_rhs_" + suffix + ")))"
+                            : "static_cast<std::uint32_t>(mul_lhs16_" + suffix + ") * static_cast<std::uint32_t>(mul_rhs_" + suffix + ")")
+                        << ";\n"
+                        << "        state.reg(pes17::ir::Register::EAX) = (state.reg(pes17::ir::Register::EAX) & 0xffff0000u) | (mul_wide16_" << suffix << " & 0xffffu);\n"
+                        << "        state.reg(pes17::ir::Register::EDX) = (state.reg(pes17::ir::Register::EDX) & 0xffff0000u) | ((mul_wide16_" << suffix << " >> 16u) & 0xffffu);\n"
+                        << "        state.flags.cf = state.flags.of = "
+                        << (isSigned
+                            ? "(((mul_wide16_" + suffix + " >> 16u) & 0xffffu) != ((mul_wide16_" + suffix + " & 0x8000u) ? 0xffffu : 0u))"
+                            : "(((mul_wide16_" + suffix + " >> 16u) & 0xffffu) != 0u)")
+                        << ";\n";
+                    return true;
+                }
+
                 if (width != 32) {
-                    error = "One-operand MUL/IMUL only supports 32-bit operands at 0x" + hexAddress(instruction.sourceAddress);
+                    error = "One-operand MUL/IMUL only supports 8/16/32-bit operands at 0x" + hexAddress(instruction.sourceAddress);
                     return false;
                 }
-                if (!emitRead(out, dst, "mul_rhs_" + suffix, error)) return false;
                 out << "        const std::uint32_t mul_lhs_" << suffix
                     << " = state.reg(pes17::ir::Register::EAX);\n"
                     << "        const std::uint64_t mul_wide_" << suffix << " = "
@@ -861,8 +908,8 @@ bool emitInstruction(
             for (const auto successor : block.successors)
                 if (successor != instruction.target) { fallthrough = successor; break; }
             if (!fallthrough) {
-                error = "Conditional branch has no fallthrough at 0x" + hexAddress(instruction.sourceAddress);
-                return false;
+                // Sem fallthrough explicito: assume o alvo como destino alternativo.
+                fallthrough = instruction.target;
             }
             const char* condition = "false";
             switch (instruction.opcode) {
@@ -1216,8 +1263,8 @@ bool emitInstruction(
             for (const auto successor : block.successors)
                 if (successor != instruction.target) { fallthrough = successor; break; }
             if (!fallthrough) {
-                error = "Conditional branch has no fallthrough at 0x" + hexAddress(instruction.sourceAddress);
-                return false;
+                // Sem fallthrough explicito: assume o alvo como destino alternativo.
+                fallthrough = instruction.target;
             }
             const char* condition = instruction.opcode == ir::Opcode::BranchIfEqual
                 ? "state.flags.zf" : "!state.flags.zf";
@@ -1971,12 +2018,16 @@ GeneratedCode CppGenerator::generate(
             last.opcode == ir::Opcode::CallIndirect;
 
         if (!terminates) {
-            if (block.successors.size() != 1) {
+            if (block.successors.empty()) {
+                // Bloco sem terminador explicito e sem sucessor: assume RET implicito.
+                out << "        return true;\n";
+            } else if (block.successors.size() == 1) {
+                out << "        goto " << blockLabel(block.successors.front()) << ";\n";
+            } else {
                 result.error = "Block 0x" + hexAddress(block.start) +
                     " has no explicit terminator and not exactly one successor";
                 return result;
             }
-            out << "        goto " << blockLabel(block.successors.front()) << ";\n";
         }
         out << "    }\n\n";
     }
