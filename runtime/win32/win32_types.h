@@ -104,6 +104,50 @@ typedef RECT*  LPRECT;
 
 struct FILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; };
 
+typedef struct _WIN32_FIND_DATAA {
+    DWORD dwFileAttributes;
+    FILETIME ftCreationTime;
+    FILETIME ftLastAccessTime;
+    FILETIME ftLastWriteTime;
+    DWORD nFileSizeHigh;
+    DWORD nFileSizeLow;
+    DWORD dwReserved0;
+    DWORD dwReserved1;
+    char  cFileName[MAX_PATH];
+    char  cAlternateFileName[14];
+} WIN32_FIND_DATAA, *LPWIN32_FIND_DATAA;
+
+typedef struct _WIN32_FIND_DATAW {
+    DWORD dwFileAttributes;
+    FILETIME ftCreationTime;
+    FILETIME ftLastAccessTime;
+    FILETIME ftLastWriteTime;
+    DWORD nFileSizeHigh;
+    DWORD nFileSizeLow;
+    DWORD dwReserved0;
+    DWORD dwReserved1;
+    WCHAR cFileName[MAX_PATH];
+    WCHAR cAlternateFileName[14];
+} WIN32_FIND_DATAW, *LPWIN32_FIND_DATAW;
+
+// Layout compatível com o guest x86 (ponteiros e SIZE_T de 32 bits).
+typedef struct _MEMORY_BASIC_INFORMATION {
+    std::uint32_t BaseAddress;
+    std::uint32_t AllocationBase;
+    DWORD AllocationProtect;
+    std::uint32_t RegionSize;
+    DWORD State;
+    DWORD Protect;
+    DWORD Type;
+} MEMORY_BASIC_INFORMATION, *PMEMORY_BASIC_INFORMATION;
+
+#define MEM_COMMIT   0x1000u
+#define MEM_RESERVE  0x2000u
+#define MEM_FREE     0x10000u
+#define PAGE_NOACCESS 0x01u
+#define PAGE_READONLY 0x02u
+#define PAGE_READWRITE 0x04u
+
 struct CRITICAL_SECTION { void* DebugInfo; LONG LockCount; LONG RecursionCount; HANDLE OwningThread; HANDLE LockSemaphore; ULONG_PTR SpinCount; };
 typedef CRITICAL_SECTION* LPCRITICAL_SECTION;
 
@@ -471,3 +515,11 @@ WIN32_API DWORD  WINAPI GetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZon
 WIN32_API BOOL   WINAPI VerifyVersionInfoW(LPOSVERSIONINFOEXW lpVersionInformation, DWORD dwTypeMask, DWORDLONG dwlConditionMask);
 WIN32_API DWORDLONG WINAPI VerSetConditionMask(DWORDLONG ConditionMask, DWORD TypeMask, BYTE Condition);
 WIN32_API VOID   WINAPI GetSystemTime(LPSYSTEMTIME lpSystemTime);
+
+// Arquivos / memória virtual
+WIN32_API HANDLE WINAPI FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData);
+WIN32_API HANDLE WINAPI FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData);
+WIN32_API BOOL   WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData);
+WIN32_API BOOL   WINAPI FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData);
+WIN32_API BOOL   WINAPI FindClose(HANDLE hFindFile);
+WIN32_API SIZE_T WINAPI VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength);

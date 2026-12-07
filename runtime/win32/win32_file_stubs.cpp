@@ -162,6 +162,13 @@ extern "C" bool Win32_TranslatePath(const char* winPath, char* out, size_t outSi
         bool mounted = false;
         for (const auto& m : g_mounts) {
             std::string mp = m.winPrefix;
+            // Accept the mount root without its trailing backslash (e.g. C:\\Games).
+            if (!mp.empty() && mp.back() == '\\' && norm.size() + 1 == mp.size() &&
+                StartsWithCI(norm, mp.substr(0, mp.size() - 1))) {
+                result = m.androidDir;
+                mounted = true;
+                break;
+            }
             if (StartsWithCI(norm, mp)) {
                 std::string rel = norm.substr(mp.size());
                 std::string r = m.androidDir;
@@ -1319,6 +1326,218 @@ extern "C" BOOL WINAPI CloseHandle(HANDLE hObject) {
 }
 
 // ============================================================================
+// FindFirstFile / FindNextFile / FindClose
+// ============================================================================
+namespace {
+struct FindState {
+    std::vector<WIN32_FIND_DATAA> entries;
+    size_t index = 0;
+};
+std::mutex g_findMutex;
+std::map<uint32_t, FindState> g_finds;
+std::atomic<uint32_t> g_nextFindHandle{0x4000};
+
+bool WildcardMatch(const char* pat, const char* name) {
+    // Iterative wildcard match, case-insensitive, supports * and ?.
+    const char* star = nullptr;
+    const char* mark = nullptr;
+    while (*name) {
+        if (*pat == '?' || tolower((unsigned char)*pat) == tolower((unsigned char)*name)) {
+            ++pat; ++name;
+        } else if (*pat == '*') {
+            star = pat++;
+            mark = name;
+        } else if (star) {
+            pat = star + 1;
+            name = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while (*pat == '*') ++pat;
+    return *pat == 0;
+}
+
+FILETIME FileTimeFromUnix(time_t t) {
+    const unsigned long long ticks = (static_cast<unsigned long long>(t) + 11644473600ULL) * 10000000ULL;
+    FILETIME ft;
+    ft.dwLowDateTime = static_cast<DWORD>(ticks & 0xFFFFFFFFu);
+    ft.dwHighDateTime = static_cast<DWORD>(ticks >> 32);
+    return ft;
+}
+
+void WideFromUtf8(const char* s, WCHAR* out, size_t outCount) {
+    if (!out || outCount == 0) return;
+    size_t j = 0;
+    for (size_t i = 0; s[i] && j + 1 < outCount; ) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        uint32_t cp = c;
+        if (c < 0x80) { cp = c; i += 1; }
+        else if ((c & 0xE0) == 0xC0) { cp = ((c & 0x1Fu) << 6) | (s[i+1] & 0x3Fu); i += 2; }
+        else if ((c & 0xF0) == 0xE0) { cp = ((c & 0x0Fu) << 12) | ((s[i+1] & 0x3Fu) << 6) | (s[i+2] & 0x3Fu); i += 3; }
+        else { cp = c; i += 1; }
+        if (cp > 0xFFFF) { out[j++] = (WCHAR)0xFFFD; }
+        else out[j++] = (WCHAR)cp;
+    }
+    out[j] = 0;
+}
+
+bool BuildFindEntries(const char* guestPattern, std::vector<WIN32_FIND_DATAA>& out) {
+    std::string pattern = guestPattern ? guestPattern : "";
+    if (pattern.empty()) return false;
+    size_t sep = pattern.find_last_of("\\/");
+    std::string dirPart = (sep == std::string::npos) ? std::string(".") : pattern.substr(0, sep);
+    std::string mask = (sep == std::string::npos) ? pattern : pattern.substr(sep + 1);
+    if (dirPart.empty()) dirPart = kDefaultWinRoot;
+    if (mask.empty()) mask = "*";
+
+    char hostDir[8192];
+    if (!Win32_TranslatePath(dirPart.c_str(), hostDir, sizeof(hostDir))) {
+        SetLastError(ERROR_PATH_NOT_FOUND);
+        return false;
+    }
+    DIR* d = opendir(hostDir);
+    if (!d) { SetLastError(ERROR_PATH_NOT_FOUND); return false; }
+
+    struct dirent* ent;
+    while ((ent = readdir(d)) != nullptr) {
+        if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0) continue;
+        if (!WildcardMatch(mask.c_str(), ent->d_name)) continue;
+        std::string full = std::string(hostDir) + "/" + ent->d_name;
+        struct stat st;
+        if (stat(full.c_str(), &st) != 0) continue;
+        WIN32_FIND_DATAA fd;
+        std::memset(&fd, 0, sizeof(fd));
+        fd.dwFileAttributes = S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+        fd.ftCreationTime = FileTimeFromUnix(st.st_ctime);
+        fd.ftLastAccessTime = FileTimeFromUnix(st.st_atime);
+        fd.ftLastWriteTime = FileTimeFromUnix(st.st_mtime);
+        fd.nFileSizeHigh = static_cast<DWORD>((static_cast<unsigned long long>(st.st_size) >> 32) & 0xFFFFFFFFu);
+        fd.nFileSizeLow = static_cast<DWORD>(static_cast<unsigned long long>(st.st_size) & 0xFFFFFFFFu);
+        std::strncpy(fd.cFileName, ent->d_name, sizeof(fd.cFileName) - 1);
+        out.push_back(fd);
+    }
+    closedir(d);
+    std::sort(out.begin(), out.end(), [](const WIN32_FIND_DATAA& a, const WIN32_FIND_DATAA& b) {
+        return std::strcmp(a.cFileName, b.cFileName) < 0;
+    });
+    return true;
+}
+} // namespace
+
+extern "C" HANDLE WINAPI FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData) {
+    if (!lpFileName || !lpFindFileData) { SetLastError(ERROR_INVALID_PARAMETER); return INVALID_HANDLE_VALUE; }
+    std::vector<WIN32_FIND_DATAA> entries;
+    if (!BuildFindEntries(lpFileName, entries)) return INVALID_HANDLE_VALUE;
+    if (entries.empty()) { SetLastError(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE_VALUE; }
+    FindState state;
+    state.entries = std::move(entries);
+    state.index = 1;
+    *lpFindFileData = state.entries[0];
+    uint32_t h = g_nextFindHandle.fetch_add(4);
+    {
+        std::lock_guard<std::mutex> lk(g_findMutex);
+        g_finds[h] = std::move(state);
+    }
+    SetLastError(ERROR_SUCCESS);
+    return reinterpret_cast<HANDLE>(static_cast<uintptr_t>(h));
+}
+
+extern "C" BOOL WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData) {
+    if (!lpFindFileData) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    uint32_t h = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hFindFile));
+    std::lock_guard<std::mutex> lk(g_findMutex);
+    auto it = g_finds.find(h);
+    if (it == g_finds.end()) { SetLastError(ERROR_INVALID_HANDLE); return FALSE; }
+    if (it->second.index >= it->second.entries.size()) { SetLastError(18u /* ERROR_NO_MORE_FILES */); return FALSE; }
+    *lpFindFileData = it->second.entries[it->second.index++];
+    SetLastError(ERROR_SUCCESS);
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI FindClose(HANDLE hFindFile) {
+    uint32_t h = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hFindFile));
+    std::lock_guard<std::mutex> lk(g_findMutex);
+    auto it = g_finds.find(h);
+    if (it == g_finds.end()) { SetLastError(ERROR_INVALID_HANDLE); return FALSE; }
+    g_finds.erase(it);
+    SetLastError(ERROR_SUCCESS);
+    return TRUE;
+}
+
+extern "C" HANDLE WINAPI FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData) {
+    if (!lpFileName || !lpFindFileData) { SetLastError(ERROR_INVALID_PARAMETER); return INVALID_HANDLE_VALUE; }
+    std::string narrow;
+    for (const WCHAR* p = lpFileName; *p; ++p) {
+        if (*p < 0x80) narrow.push_back(static_cast<char>(*p));
+        else narrow.push_back('?');
+    }
+    WIN32_FIND_DATAA a;
+    HANDLE h = FindFirstFileA(narrow.c_str(), &a);
+    if (h == INVALID_HANDLE_VALUE) return h;
+    std::memset(lpFindFileData, 0, sizeof(*lpFindFileData));
+    lpFindFileData->dwFileAttributes = a.dwFileAttributes;
+    lpFindFileData->ftCreationTime = a.ftCreationTime;
+    lpFindFileData->ftLastAccessTime = a.ftLastAccessTime;
+    lpFindFileData->ftLastWriteTime = a.ftLastWriteTime;
+    lpFindFileData->nFileSizeHigh = a.nFileSizeHigh;
+    lpFindFileData->nFileSizeLow = a.nFileSizeLow;
+    WideFromUtf8(a.cFileName, lpFindFileData->cFileName, MAX_PATH);
+    return h;
+}
+
+extern "C" BOOL WINAPI FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData) {
+    if (!lpFindFileData) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    WIN32_FIND_DATAA a;
+    if (!FindNextFileA(hFindFile, &a)) return FALSE;
+    std::memset(lpFindFileData, 0, sizeof(*lpFindFileData));
+    lpFindFileData->dwFileAttributes = a.dwFileAttributes;
+    lpFindFileData->ftCreationTime = a.ftCreationTime;
+    lpFindFileData->ftLastAccessTime = a.ftLastAccessTime;
+    lpFindFileData->ftLastWriteTime = a.ftLastWriteTime;
+    lpFindFileData->nFileSizeHigh = a.nFileSizeHigh;
+    lpFindFileData->nFileSizeLow = a.nFileSizeLow;
+    WideFromUtf8(a.cFileName, lpFindFileData->cFileName, MAX_PATH);
+    return TRUE;
+}
+
+// ============================================================================
+// VirtualQuery sobre a região de memória guest configurada
+// ============================================================================
+extern "C" SIZE_T WINAPI VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength) {
+    if (!lpBuffer || dwLength < sizeof(MEMORY_BASIC_INFORMATION)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    const uint32_t guest = Win32_HostToGuest(lpAddress);
+    if (!InGuestRange(guest)) {
+        // Fora da faixa mapeada: reporta região livre, como o Windows faria.
+        std::memset(lpBuffer, 0, sizeof(*lpBuffer));
+        lpBuffer->BaseAddress = guest;
+        lpBuffer->AllocationBase = 0;
+        lpBuffer->AllocationProtect = 0;
+        lpBuffer->RegionSize = 0;
+        lpBuffer->State = MEM_FREE;
+        lpBuffer->Protect = PAGE_NOACCESS;
+        lpBuffer->Type = 0;
+        SetLastError(ERROR_SUCCESS);
+        return sizeof(MEMORY_BASIC_INFORMATION);
+    }
+    const uint32_t pageBase = guest & ~0xFFFu;
+    const uint32_t base = (pageBase < g_guestLo) ? g_guestLo : pageBase;
+    std::memset(lpBuffer, 0, sizeof(*lpBuffer));
+    lpBuffer->BaseAddress = base;
+    lpBuffer->AllocationBase = g_guestLo;
+    lpBuffer->AllocationProtect = PAGE_READWRITE;
+    lpBuffer->RegionSize = static_cast<uint32_t>(g_guestHi - base);
+    lpBuffer->State = MEM_COMMIT;
+    lpBuffer->Protect = PAGE_READWRITE;
+    lpBuffer->Type = 0x20000u; // MEM_PRIVATE
+    SetLastError(ERROR_SUCCESS);
+    return sizeof(MEMORY_BASIC_INFORMATION);
+}
+
+// ============================================================================
 // Registro dos exports deste arquivo
 // ============================================================================
 WIN32_EXPORT("kernel32.dll", CreateFileA);
@@ -1415,3 +1634,9 @@ WIN32_EXPORT("kernel32.dll", lstrcmpiA);
 WIN32_EXPORT("kernel32.dll", GetTimeZoneInformation);
 WIN32_EXPORT("kernel32.dll", VerSetConditionMask);
 WIN32_EXPORT("kernel32.dll", VerifyVersionInfoW);
+WIN32_EXPORT("kernel32.dll", FindFirstFileA);
+WIN32_EXPORT("kernel32.dll", FindFirstFileW);
+WIN32_EXPORT("kernel32.dll", FindNextFileA);
+WIN32_EXPORT("kernel32.dll", FindNextFileW);
+WIN32_EXPORT("kernel32.dll", FindClose);
+WIN32_EXPORT("kernel32.dll", VirtualQuery);

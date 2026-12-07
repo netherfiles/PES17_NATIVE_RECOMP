@@ -65,4 +65,11 @@ else()
  target_include_directories(pes17_pe_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_pe_loader_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_pe_loader_test PRIVATE capstone pthread dl)
+
+ add_executable(pes17_win32_find_test
+  tests/win32/test_find_virtual.cpp
+  runtime/win32/win32_file_stubs.cpp runtime/win32/win32_stubs.cpp)
+ target_include_directories(pes17_win32_find_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
+ target_compile_options(pes17_win32_find_test PRIVATE -Wall -Wextra -Wpedantic)
+ target_link_libraries(pes17_win32_find_test PRIVATE pthread dl)
 endif()
