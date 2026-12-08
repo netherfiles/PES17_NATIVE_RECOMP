@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     public native boolean initRuntime();
     public native String runRecompiledSmokeTest();
     public native String loadPeExecutable(String executablePath);
+    public native String attemptEntryPoint(String executablePath);
     public native String prepareBatWorkingDirectory(String batPath);
     public native boolean findRecompiledFunction(int address);
     public native boolean dispatchCall(int target);
@@ -72,6 +73,8 @@ public class MainActivity extends Activity {
         smokeButton.setOnClickListener(v -> runSmokeTest());
         Button loadPeButton = new Button(this); loadPeButton.setText("Carregar PE (loader)"); root.addView(loadPeButton);
         loadPeButton.setOnClickListener(v -> runLoadPe());
+        Button entryButton = new Button(this); entryButton.setText("Auditar loader + executar EntryPoint"); root.addView(entryButton);
+        entryButton.setOnClickListener(v -> runEntryPoint());
         Button batButton = new Button(this); batButton.setText("Preparar diretório BAT (PES 2017)"); root.addView(batButton);
         batButton.setOnClickListener(v -> runPrepareBat());
         Button glesButton = new Button(this); glesButton.setText("Testar backend GLES 3.2 (EGL)"); root.addView(glesButton);
@@ -190,6 +193,27 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> output.setText(result));
             } catch (Throwable e) {
                 Log.e("PES17", "Falha no loader PE", e);
+                runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
+            }
+        }).start();
+    }
+    private void runEntryPoint() {
+        if (selectedExe == null) { output.setText("Selecione o executável primeiro."); return; }
+        new Thread(() -> {
+            try {
+                File input = new File(getCacheDir(), "PES2017.exe");
+                if (!input.exists()) {
+                    try (InputStream in = getContentResolver().openInputStream(selectedExe);
+                         FileOutputStream out = new FileOutputStream(input)) {
+                        if (in == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
+                        byte[] buffer = new byte[1024 * 1024]; int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                }
+                String result = attemptEntryPoint(input.getAbsolutePath());
+                runOnUiThread(() -> output.setText(result));
+            } catch (Throwable e) {
+                Log.e("PES17", "Falha na tentativa do EntryPoint", e);
                 runOnUiThread(() -> output.setText("ERRO: " + e.getMessage()));
             }
         }).start();

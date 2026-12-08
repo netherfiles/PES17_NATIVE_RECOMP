@@ -96,6 +96,21 @@ Java_com_pes17_recomp_MainActivity_loadPeExecutable(JNIEnv* env, jobject, jstrin
         return env->NewStringUTF(message.c_str());
     } catch (...) { return env->NewStringUTF("Falha nativa desconhecida."); }
 }
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pes17_recomp_MainActivity_attemptEntryPoint(JNIEnv* env, jobject, jstring executablePath) {
+    if (!executablePath) return env->NewStringUTF("Erro: caminho vazio.");
+    const char* p = env->GetStringUTFChars(executablePath, nullptr);
+    if (!p) return env->NewStringUTF("Erro JNI ao acessar o caminho.");
+    const std::string path(p);
+    env->ReleaseStringUTFChars(executablePath, p);
+    try {
+        const std::string result = pes17::android::attemptEntryPoint(path);
+        return env->NewStringUTF(result.c_str());
+    } catch (const std::exception& e) {
+        const std::string message = std::string("Falha nativa: ") + e.what();
+        return env->NewStringUTF(message.c_str());
+    } catch (...) { return env->NewStringUTF("Falha nativa desconhecida."); }
+}
 // ---------------------------------------------------------------------------
 // Backend grafico GLES/EGL: surface vem do SurfaceView do app.
 // ---------------------------------------------------------------------------

@@ -26,13 +26,13 @@ set(CAPSTONE_X86_SUPPORT ON CACHE BOOL "" FORCE)
 FetchContent_Declare(capstone URL https://github.com/capstone-engine/capstone/archive/refs/tags/5.0.3.tar.gz)
 FetchContent_MakeAvailable(capstone)
 set(PES17_RUNTIME_SOURCES
- runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/x86/decoder.cpp
+ runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/entry_point.cpp runtime/x86/decoder.cpp
  runtime/analysis/basic_block_builder.cpp runtime/analysis/function_analyzer.cpp
  runtime/analysis/function_normalizer.cpp runtime/analysis/call_graph_analyzer.cpp
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
  runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp
  runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
- runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp runtime/bat/bat_initializer.cpp)
+ runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp runtime/bat/bat_initializer.cpp)
 if(NOT DEFINED PES17_BUILD_COMMIT)
  set(PES17_BUILD_COMMIT "local")
 endif()
@@ -59,16 +59,16 @@ else()
  target_link_libraries(pes17_host PRIVATE capstone)
 
  add_executable(pes17_pe_loader_test
-  runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/pe_loader_test.cpp
+  runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/entry_point.cpp runtime/pe/pe_loader_test.cpp
   runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
-  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp)
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp)
  target_include_directories(pes17_pe_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_pe_loader_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_pe_loader_test PRIVATE capstone pthread dl)
 
  add_executable(pes17_win32_find_test
   tests/win32/test_find_virtual.cpp
-  runtime/win32/win32_file_stubs.cpp runtime/win32/win32_stubs.cpp)
+  runtime/win32/win32_file_stubs.cpp runtime/win32/win32_stubs.cpp runtime/win32/win32_com.cpp)
  target_include_directories(pes17_win32_find_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_win32_find_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_win32_find_test PRIVATE pthread dl)

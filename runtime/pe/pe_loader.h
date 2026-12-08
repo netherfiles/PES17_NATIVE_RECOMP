@@ -32,10 +32,32 @@ struct PeLoadResult {
     bool allImportsResolved = false;
     std::uint32_t imageBase = 0;
     std::uint32_t entryPoint = 0; // guest virtual address
-    std::uint32_t sizeOfImage = 0;
+    std::uint32_t sizeOfImage = 0;      // OptionalHeader.SizeOfImage (nao inferido)
+    std::uint32_t sizeOfHeaders = 0;
+    std::uint32_t sectionAlignment = 0;
+    std::uint32_t fileAlignment = 0;
+    std::uint32_t subsystem = 0;
+    std::uint32_t dllCharacteristics = 0;
+    std::uint32_t numberOfRvaAndSizes = 0;
+    std::uint32_t relocationDelta = 0;   // memory.base() - imageBase
+    std::uint32_t relocationCount = 0;
+    std::string entrySectionName;
+    bool entryInExecutableSection = false;
+    bool imageFitsMemory = false;
+    bool relocationsOk = false;
+    bool tlsConsistent = true;
+    bool protectionDetected = false;   // marcas de WinLicense/Themida no arquivo
+
+    // TLS (DataDirectory[9])
+    bool hasTls = false;
+    std::uint32_t tlsIndexVa = 0;
+    std::uint32_t tlsCallbackArrayVa = 0;
+    std::vector<std::uint32_t> tlsCallbacks;
+
     std::vector<PeMappedSection> sections;
     std::vector<PeResolvedImport> imports;
     std::vector<std::string> errors;
+    std::vector<std::string> auditNotes;   // observacoes da auditoria do loader
     std::string error; // primary error
 };
 
@@ -46,6 +68,7 @@ struct EntryPointReadiness {
     std::string blockerDll;
     std::string blockerName;
     std::size_t unresolvedEssential = 0;
+    std::vector<std::string> environmentBlockers;   // PE/loader inconsistentes
 };
 
 // Decide se o EntryPoint pode ser executado. Só retorna canExecute=true se

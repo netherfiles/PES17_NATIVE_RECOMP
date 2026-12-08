@@ -8,9 +8,12 @@
 #include "execution/machine_state.h"
 #include "pe/pe_image.h"
 #include "pe/pe_loader.h"
+#include "pe/entry_point.h"
 #include "win32/win32_bridge.h"
 #include "bat/bat_initializer.h"
 extern "C" std::uint32_t Win32_ResolveImport(const char* dll, const char* name);
+extern "C" std::uint32_t Win32_ResolveImportOrdinal(const char* dll, std::uint16_t ordinal);
+extern "C" void Win32_SetupGuestArguments(const char* exePath);
 
 namespace pes17::android {
 
@@ -114,10 +117,11 @@ std::string loadPeExecutable(const std::string& path) {
     }
 
     auto* state = g_state.get();
+    Win32_SetupGuestArguments(path.c_str());
     pes17::pe::PeLoader loader;
     pes17::pe::PeLoader::ImportResolver resolver =
         [](const std::string& dll, const std::string& name, std::uint16_t ord, bool byOrd) {
-            if (byOrd) return 0u;
+            if (byOrd) return Win32_ResolveImportOrdinal(dll.c_str(), ord);
             return Win32_ResolveImport(dll.c_str(), name.c_str());
         };
     auto res = loader.load(pe, state->memory, resolver, true);
@@ -137,6 +141,53 @@ std::string loadPeExecutable(const std::string& path) {
     report += std::string("allImportsResolved: ") + (res.allImportsResolved ? "true" : "false") + "\n";
     for (const auto& e : res.errors) report += std::string("erro: ") + e + "\n";
     // List up to 10 unresolved DLLs summary
+    return report;
+}
+
+std::string attemptEntryPoint(const std::string& path) {
+    if (!g_state && !initRuntime()) return "ERRO: runtime nao inicializado.";
+    pes17::PeImage pe;
+    if (!pe.load(path)) return std::string("ERRO: falha ao carregar PE: ") + pe.error();
+
+    auto* state = g_state.get();
+    Win32_SetupGuestArguments(path.c_str());
+    pes17::pe::PeLoader loader;
+    pes17::pe::PeLoader::ImportResolver resolver =
+        [](const std::string& dll, const std::string& name, std::uint16_t ord, bool byOrd) {
+            if (byOrd) return Win32_ResolveImportOrdinal(dll.c_str(), ord);
+            return Win32_ResolveImport(dll.c_str(), name.c_str());
+        };
+    const auto load = loader.load(pe, state->memory, resolver, true);
+
+    std::string report = "AUDITORIA DO LOADER\n";
+    report += "imagem: " + path + "\n";
+    report += "imageBase: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",load.imageBase); return std::string(b); }() + "\n";
+    report += "sizeOfImage: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",load.sizeOfImage); return std::string(b); }() + "\n";
+    report += "EntryPoint: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",load.entryPoint); return std::string(b); }()
+            + " (secao " + load.entrySectionName + ")\n";
+    std::size_t resolved = 0, unresolved = 0;
+    for (const auto& im : load.imports) { if (im.thunk) ++resolved; else ++unresolved; }
+    report += "imports: " + std::to_string(load.imports.size()) + " (resolvidos " +
+              std::to_string(resolved) + ", pendentes " + std::to_string(unresolved) + ")\n";
+    report += std::string("TLS: ") + (load.hasTls ? "presente" : "ausente") + " (" +
+              std::to_string(load.tlsCallbacks.size()) + " callback(s))\n";
+    report += std::string("relocacoes aplicadas: ") + (load.relocationsOk ? "sim" : "nao") + "\n";
+    for (const auto& note : load.auditNotes) report += "nota: " + note + "\n";
+
+    const auto run = pes17::pe::runEntryPoint(load, *state, path);
+    report += "\nEXECUCAO DO ENTRYPOINT\n";
+    report += std::string("portao liberado: ") + (run.ready ? "SIM" : "NAO") + "\n";
+    report += std::string("transferencia tentada: ") + (run.attempted ? "SIM" : "NAO") + "\n";
+    report += std::string("codigo recompilado no EP: ") + (run.hasRecompiledCode ? "SIM" : "NAO") + "\n";
+    report += "bytes iniciais do EP: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",run.firstBytes); return std::string(b); }() + "\n";
+    if (run.initialEsp) report += "ESP inicial: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",run.initialEsp); return std::string(b); }() + "\n";
+    if (run.attempted) {
+        report += "EAX final: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",run.finalEax); return std::string(b); }() + "\n";
+        report += "ESP final: 0x" + [&]{ char b[16]; std::snprintf(b,16,"%08x",run.finalEsp); return std::string(b); }() + "\n";
+    }
+    for (const auto& t : run.trace) report += "passo: " + t + "\n";
+    for (const auto& b : run.blockers) report += "bloqueio: " + b + "\n";
+    if (!run.firstFailure.empty()) report += "PRIMEIRA FALHA REAL: " + run.firstFailure + "\n";
     return report;
 }
 

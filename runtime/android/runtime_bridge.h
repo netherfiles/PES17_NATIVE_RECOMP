@@ -34,4 +34,8 @@ std::string loadPeExecutable(const std::string& path);
 // Prepara o diretório de trabalho a partir de um arquivo BAT do PES 2017.
 std::string prepareBatWorkingDirectory(const std::string& batPath);
 
+// Auditoria completa do loader + tentativa REAL de transferir controle ao
+// EntryPoint. O portao de seguranca continua valendo.
+std::string attemptEntryPoint(const std::string& path);
+
 } // namespace pes17::android

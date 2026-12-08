@@ -68,15 +68,40 @@ PeLoadResult PeLoader::load(const PeImage& pe,
     result.imageBase = pe.imageBase();
     // EntryPoint in PeImage is RVA; convert to VA.
     result.entryPoint = pe.imageBase() + pe.entryPointRva();
-    // SizeOfImage not exposed by PeImage; compute from sections (max rva+size).
-    std::uint32_t maxEnd = 0;
-    for (const auto& s : pe.sections()) {
-        std::uint32_t end = s.virtualAddress + (s.virtualSize ? s.virtualSize : s.rawSize);
-        if (end > maxEnd) maxEnd = end;
+
+    // --- Cabecalho opcional: campos que o loader precisa conhecer de verdade ---
+    // (SizeOfImage inferido das secoes estava errado: .data tem VirtualSize
+    // maior que o necessario e o valor nao bate com o do PE.)
+    {
+        const auto& raw = pe.raw();
+        std::uint32_t peOffset = 0;
+        if (raw.size() >= 0x40) std::memcpy(&peOffset, raw.data() + 0x3c, 4);
+        const std::size_t optional = static_cast<std::size_t>(peOffset) + 24u;
+        const auto readOpt = [&](std::size_t offset, auto& out) {
+            if (optional + offset + sizeof(out) <= raw.size())
+                std::memcpy(&out, raw.data() + optional + offset, sizeof(out));
+        };
+        readOpt(32, result.sectionAlignment);
+        readOpt(36, result.fileAlignment);
+        readOpt(56, result.sizeOfImage);
+        readOpt(60, result.sizeOfHeaders);
+        readOpt(68, result.subsystem);
+        readOpt(70, result.dllCharacteristics);
+        readOpt(92, result.numberOfRvaAndSizes);
+        if (result.sizeOfImage == 0) {
+            for (const auto& s : pe.sections()) {
+                const std::uint32_t end = s.virtualAddress + (s.virtualSize ? s.virtualSize : s.rawSize);
+                if (end > result.sizeOfImage) result.sizeOfImage = end;
+            }
+            result.auditNotes.push_back("SizeOfImage ausente no cabecalho; inferido das secoes");
+        }
     }
-    result.sizeOfImage = maxEnd;
 
     const std::uint32_t delta = memory.base() - pe.imageBase();
+    result.relocationDelta = delta;
+    result.relocationsOk = (delta == 0);   // sem deslocamento nao ha relocacao a aplicar
+    if (delta != 0)
+        result.auditNotes.push_back("imagem carregada fora do ImageBase: relocacoes obrigatorias");
 
     // --- Map sections ---
     for (const auto& sec : pe.sections()) {
@@ -114,7 +139,11 @@ PeLoadResult PeLoader::load(const PeImage& pe,
     }
 
     // --- Base relocations ---
+    if (delta == 0) {
+        result.auditNotes.push_back("delta de relocacao = 0 (imagem no ImageBase preferido)");
+    }
     if (applyRelocations && delta != 0) {
+        result.relocationsOk = false;
         // Find .reloc section.
         const PeSection* relocSec = nullptr;
         for (const auto& s : pe.sections()) {
@@ -147,6 +176,7 @@ PeLoadResult PeLoader::load(const PeImage& pe,
                     std::uint16_t offset = entry & 0xFFF;
                     std::uint32_t target = pe.imageBase() + pageRva + offset;
                     std::uint32_t guestTarget = memory.base() + pageRva + offset;
+                    ++result.relocationCount;
                     if (type == 0) continue; // absolute
                     if (type == 3) { // highlow
                         std::uint32_t val = readU32(memory, guestTarget);
@@ -176,7 +206,12 @@ PeLoadResult PeLoader::load(const PeImage& pe,
                 }
                 cursor += blockSize;
             }
+            result.auditNotes.push_back("secao .reloc aplicada");
+        } else {
+            result.auditNotes.push_back("delta != 0 e imagem sem .reloc: nao pode ser realocada");
         }
+        // A aplicacao termina sem erro apenas se a secao existia e foi lida.
+        result.relocationsOk = relocSec != nullptr;
     }
 
     // --- Imports ---
@@ -241,6 +276,73 @@ PeLoadResult PeLoader::load(const PeImage& pe,
         }
     }
 
+    // --- TLS (DataDirectory[9]) ---
+    {
+        const std::uint32_t tlsRva = pe.dataDirectoryRva(9);
+        if (tlsRva) {
+            result.hasTls = true;
+            auto tls = pe.readBytesAtRva(tlsRva, 24);
+            if (tls.size() != 24) {
+                result.tlsConsistent = false;
+                result.auditNotes.push_back("diretorio TLS truncado");
+            } else {
+                std::uint32_t indexVa = 0, callbacksVa = 0;
+                std::memcpy(&indexVa, tls.data() + 8, 4);
+                std::memcpy(&callbacksVa, tls.data() + 12, 4);
+                result.tlsIndexVa = indexVa;
+                result.tlsCallbackArrayVa = callbacksVa;
+                if (callbacksVa) {
+                    const std::uint32_t cbRva = callbacksVa - pe.imageBase();
+                    for (int i = 0; i < 64; ++i) {
+                        auto bytes = pe.readBytesAtRva(cbRva + static_cast<std::uint32_t>(i) * 4u, 4);
+                        if (bytes.size() != 4) { result.tlsConsistent = false; break; }
+                        std::uint32_t cb = 0;
+                        std::memcpy(&cb, bytes.data(), 4);
+                        if (cb == 0) break;
+                        result.tlsCallbacks.push_back(cb);
+                    }
+                }
+                result.auditNotes.push_back("TLS presente: " + std::to_string(result.tlsCallbacks.size()) +
+                                            " callback(s)");
+            }
+        }
+    }
+
+    // --- Secao do EntryPoint e limites da imagem ---
+    for (const auto& s : pe.sections()) {
+        const std::uint32_t span = s.virtualSize ? s.virtualSize : s.rawSize;
+        if (pe.entryPointRva() >= s.virtualAddress && pe.entryPointRva() < s.virtualAddress + span) {
+            result.entrySectionName = s.name;
+            result.entryInExecutableSection = s.executable();
+        }
+    }
+    result.imageFitsMemory = memory.contains(memory.base(), result.sizeOfImage) &&
+                             memory.contains(result.entryPoint, 16);
+    result.auditNotes.push_back("EntryPoint na secao " + result.entrySectionName +
+                                (result.entryInExecutableSection ? " (executavel)" : " (NAO executavel)"));
+
+    // Deteccao de protetor comercial: secoes e imports tipicos de
+    // WinLicense/Themida. Nao e uma suposicao: sao nomes presentes no arquivo.
+    {
+        bool protectorSection = false;
+        for (const auto& s : pe.sections()) {
+            if (s.name == ".xtls" || s.name == ".trace" || s.name == ".link" ||
+                s.name == ".xcode" || s.name == ".xtext" || s.name == ".srdata") {
+                protectorSection = true;
+            }
+        }
+        bool protectorImport = false;
+        for (const auto& im : result.imports) {
+            if (im.dll.find("optiprojects") != std::string::npos) protectorImport = true;
+        }
+        result.protectionDetected = protectorSection || protectorImport;
+        if (result.protectionDetected) {
+            result.auditNotes.push_back(
+                "imagem com marcas de protetor (WinLicense/Themida): EntryPoint em .link, "
+                "secoes .xtls/.trace e imports optiprojects.js");
+        }
+    }
+
     result.allImportsResolved = !anyUnresolved && !result.imports.empty();
     // If no imports found, consider resolved (nothing to resolve).
     if (result.imports.empty()) result.allImportsResolved = true;
@@ -279,7 +381,20 @@ EntryPointReadiness evaluateEntryPointReadiness(const PeLoadResult& result) {
         }
         ++out.unresolvedEssential;
     }
-    out.canExecute = result.success && result.entryPoint != 0 && out.unresolvedEssential == 0;
+    // O ambiente precisa ser consistente alem dos imports: imagem mapeada,
+    // EntryPoint em secao executavel, relocacoes completas e TLS legivel.
+    auto& blockers = out.environmentBlockers;
+    if (!result.imageFitsMemory)
+        blockers.push_back("imagem (SizeOfImage) nao cabe na memoria guest");
+    if (!result.entryInExecutableSection)
+        blockers.push_back("EntryPoint fora de secao executavel (" + result.entrySectionName + ")");
+    if (!result.relocationsOk)
+        blockers.push_back("relocacoes obrigatorias nao aplicadas");
+    if (!result.tlsConsistent)
+        blockers.push_back("diretorio TLS inconsistente");
+
+    out.canExecute = result.success && result.entryPoint != 0 &&
+                     out.unresolvedEssential == 0 && blockers.empty();
     return out;
 }
 
