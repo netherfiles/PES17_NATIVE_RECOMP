@@ -57,12 +57,15 @@ run_test pes17_com_bridge_test \
   tests/win32/test_com_bridge.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
 
+run_test pes17_d3d9_shader_test \
+  tests/win32/test_d3d9_shader.cpp runtime/win32/d3d9_shader.cpp
+
 run_test pes17_d3d9_guest_test \
-  tests/win32/test_d3d9_guest.cpp runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp \
+  tests/win32/test_d3d9_guest.cpp runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
 
 run_test pes17_d3d9_draw_test \
-  tests/win32/test_d3d9_draw.cpp runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp \
+  tests/win32/test_d3d9_draw.cpp runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
 
 run_test pes17_import_essentials_test \
@@ -84,7 +87,7 @@ build_only pes17_pe_loader_test \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp \
   runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp \
   runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp \
-  runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp
+  runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/dinput8_guest.cpp
 if [ -f "${PE_EXE}" ]; then
   echo "PE de teste: ${PE_EXE}"
   if ! "${OUT}/pes17_pe_loader_test" "${PE_EXE}"; then

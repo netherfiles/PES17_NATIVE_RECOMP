@@ -259,7 +259,8 @@ int main() {
 
     // ---- estado e desenho ----
     CHECK(Call(device, 65, {0u, texture}).eax == kD3D_OK, "SetTexture(0)");
-    CHECK(Call(device, 88, {kFvf}).eax == kD3D_OK, "SetFVF");
+    // 89 = SetFVF em d3d9.h (QI = 0).
+    CHECK(Call(device, 89, {kFvf}).eax == kD3D_OK, "SetFVF");
     CHECK(Call(device, 100, {0u, vb, 0u, sizeof(FvfVertex)}).eax == kD3D_OK, "SetStreamSource");
     CHECK(Call(device, 104, {ib}).eax == kD3D_OK, "SetIndices");
 
@@ -307,8 +308,116 @@ int main() {
           "DrawPrimitiveUP");
     CHECK(g_rec.vertices.size() == 3 && g_rec.vertices[0].x == 5.0f, "UP entregue ao backend");
 
+
+    // ---- shaders D3D9: criacao, bytecode, constantes e vertex declaration ----
+    // Tokens montados no formato real (SM3): tipo de registrador em 28..31.
+    auto DstTok = [](std::uint32_t type, std::uint32_t reg, std::uint32_t mask = 0xF) {
+        return (reg & 0x7FFu) | ((mask & 0xFu) << 16) | ((type & 0xFu) << 28);
+    };
+    auto SrcTok = [](std::uint32_t type, std::uint32_t reg) {
+        return (reg & 0x7FFu) | (0xE4u << 16) | ((type & 0xFu) << 28);
+    };
+    const std::uint32_t vsCode = kBase + 0x4A000u;
+    const std::uint32_t vsTokens[] = {
+        0xFFFE0300u,
+        31u, 0u, DstTok(1u, 0u),                            // dcl_position v0
+        31u, (5u << 16), DstTok(1u, 1u),                    // dcl_texcoord0 v1
+        20u, DstTok(4u, 0u), SrcTok(1u, 0u), SrcTok(2u, 0u),// m4x4 oPos, v0, c0
+        1u, DstTok(6u, 0u), SrcTok(1u, 1u),                 // mov oT0, v1
+        0x0000FFFFu,
+    };
+    WriteBytes(vsCode, vsTokens, sizeof vsTokens);
+    const std::uint32_t outVs = kBase + 0x4A800u;
+    CHECK(Call(device, 91, {vsCode, outVs}).eax == kD3D_OK,
+          "CreateVertexShader traduz o bytecode vs_3_0");
+    const std::uint32_t vs = ReadU32(outVs);
+    CHECK(vs != 0, "vertex shader e um objeto COM guest");
+
+    const std::uint32_t fnSize = kBase + 0x4A900u;
+    const std::uint32_t fnData = kBase + 0x4AA00u;
+    WriteU32(fnSize, 0u);
+    CHECK(Call(vs, 4, {0u, fnSize}).eax == kD3D_OK,
+          "VertexShader::GetFunction(NULL) devolve o tamanho");
+    CHECK(ReadU32(fnSize) == sizeof vsTokens, "bytecode devolvido com o tamanho original");
+    CHECK(Call(vs, 4, {fnData, fnSize}).eax == kD3D_OK, "VertexShader::GetFunction copia o bytecode");
+    CHECK(ReadU32(fnData) == 0xFFFE0300u, "primeiro token do bytecode preservado");
+
+    const std::uint32_t constAddr = kBase + 0x4AB00u;
+    const std::uint32_t constRead = kBase + 0x4AC00u;
+    {
+        const float constants[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+        WriteBytes(constAddr, constants, sizeof constants);
+    }
+    CHECK(Call(device, 94, {0u, constAddr, 1u}).eax == kD3D_OK,
+          "SetVertexShaderConstantF guarda as constantes reais");
+    CHECK(Call(device, 95, {0u, constRead, 1u}).eax == kD3D_OK,
+          "GetVertexShaderConstantF devolve as constantes");
+    {
+        float back[4] = {};
+        std::memcpy(back, Win32_GuestToHost(constRead), sizeof back);
+        CHECK(back[0] == 1.0f && back[3] == 4.0f, "constantes de shader preservadas no device");
+    }
+
+    CHECK(Call(device, 92, {vs}).eax == kD3D_OK, "SetVertexShader");
+    const std::uint32_t outVsCur = kBase + 0x4AD00u;
+    CHECK(Call(device, 93, {outVsCur}).eax == kD3D_OK && ReadU32(outVsCur) == vs,
+          "GetVertexShader devolve o mesmo objeto");
+
+    const std::uint32_t psCode = kBase + 0x4B000u;
+    const std::uint32_t psTokens[] = {
+        0xFFFE0300u,
+        31u, (5u << 16), DstTok(1u, 0u),                    // dcl_texcoord0 v0
+        31u, 0x90000000u, DstTok(10u, 0u),                  // dcl_2d s0
+        66u, DstTok(0u, 0u), SrcTok(3u, 0u), SrcTok(10u, 0u), // texld r0, t0, s0
+        1u, DstTok(8u, 0u), SrcTok(0u, 0u),                 // mov oC0, r0
+        0x0000FFFFu,
+    };
+    WriteBytes(psCode, psTokens, sizeof psTokens);
+    const std::uint32_t outPs = kBase + 0x4B800u;
+    CHECK(Call(device, 106, {psCode, outPs}).eax == kD3D_OK,
+          "CreatePixelShader traduz o bytecode ps_3_0");
+    const std::uint32_t ps = ReadU32(outPs);
+    CHECK(ps != 0, "pixel shader e um objeto COM guest");
+    CHECK(Call(device, 107, {ps}).eax == kD3D_OK, "SetPixelShader");
+
+    // Bytecode com instrucao que o runtime nao sabe traduzir deve ser recusado.
+    const std::uint32_t loopCode = kBase + 0x4C000u;
+    const std::uint32_t loopTokens[] = {0xFFFE0300u, 27u, DstTok(0u, 0u), SrcTok(2u, 0u),
+                                        0x0000FFFFu};
+    WriteBytes(loopCode, loopTokens, sizeof loopTokens);
+    const std::uint32_t outBad = kBase + 0x4C800u;
+    WriteU32(outBad, 0xDEADBEEFu);
+    CHECK(Call(device, 91, {loopCode, outBad}).eax == kD3DERR_INVALIDCALL,
+          "shader com opcode nao suportado e recusado (nao ha shader aproximado)");
+    CHECK(ReadU32(outBad) == 0u, "nenhum objeto devolvido quando a traducao falha");
+
+    // Vertex declaration real (D3DVERTEXELEMENT9 + terminador).
+    const std::uint32_t elemAddr = kBase + 0x4D000u;
+    const std::uint8_t elements[24] = {
+        0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,   // stream 0, offset 0, FLOAT3, POSITION0
+        0x00, 0x00, 0x0C, 0x00, 0x02, 0x00, 0x05, 0x00,   // offset 12, FLOAT3, TEXCOORD0
+        0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,   // D3DDECL_END
+    };
+    WriteBytes(elemAddr, elements, sizeof elements);
+    const std::uint32_t outDecl = kBase + 0x4D800u;
+    CHECK(Call(device, 86, {elemAddr, outDecl}).eax == kD3D_OK,
+          "CreateVertexDeclaration le os elementos do guest");
+    const std::uint32_t decl = ReadU32(outDecl);
+    CHECK(decl != 0, "vertex declaration e um objeto COM guest");
+    CHECK(Call(device, 87, {decl}).eax == kD3D_OK, "SetVertexDeclaration (slot 87 de d3d9.h)");
+    const std::uint32_t outDeclCur = kBase + 0x4D900u;
+    CHECK(Call(device, 88, {outDeclCur}).eax == kD3D_OK && ReadU32(outDeclCur) == decl,
+          "GetVertexDeclaration devolve a declaracao corrente");
+
+    CHECK(Call(device, 92, {0u}).eax == kD3D_OK, "SetVertexShader(0)");
+    CHECK(Call(device, 107, {0u}).eax == kD3D_OK, "SetPixelShader(0)");
+    CHECK(Call(device, 87, {0u}).eax == kD3D_OK, "SetVertexDeclaration(0)");
+    CHECK(Call(vs, 2, {}).eax == 0u, "Release do vertex shader");
+    CHECK(Call(ps, 2, {}).eax == 0u, "Release do pixel shader");
+    CHECK(Call(decl, 2, {}).eax == 0u, "Release da vertex declaration");
+
     // ---- sem FVF: recusa honesta ----
-    CHECK(Call(device, 88, {0u}).eax == kD3D_OK, "SetFVF(0)");
+    CHECK(Call(device, 89, {0u}).eax == kD3D_OK, "SetFVF(0)");
     CHECK(Call(device, 81, {4u, 0u, 1u}).eax == kD3DERR_INVALIDCALL,
           "DrawPrimitive sem FVF e recusado (nada de desenho inventado)");
 

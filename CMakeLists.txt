@@ -32,7 +32,7 @@ set(PES17_RUNTIME_SOURCES
  runtime/ir/ir.cpp runtime/ir/operand.cpp runtime/ir/x86_lifter.cpp runtime/ir/verifier.cpp
  runtime/codegen/cpp_generator.cpp runtime/codegen/batch_recompiler.cpp
  runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
- runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp runtime/bat/bat_initializer.cpp)
+ runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/dinput8_guest.cpp runtime/bat/bat_initializer.cpp)
 if(NOT DEFINED PES17_BUILD_COMMIT)
  set(PES17_BUILD_COMMIT "local")
 endif()
@@ -61,7 +61,7 @@ else()
  add_executable(pes17_pe_loader_test
   runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/entry_point.cpp runtime/pe/pe_loader_test.cpp
   runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp
-  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp)
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/dinput8_guest.cpp)
  target_include_directories(pes17_pe_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_pe_loader_test PRIVATE -Wall -Wextra -Wpedantic)
  target_link_libraries(pes17_pe_loader_test PRIVATE capstone pthread dl)
@@ -82,9 +82,14 @@ else()
  target_link_libraries(pes17_com_bridge_test PRIVATE pthread dl)
 
  # Direct3D 9: IDirect3D9, CreateDevice, swapchain, backbuffer e apresentacao
- add_executable(pes17_d3d9_guest_test
+ add_executable(pes17_d3d9_shader_test
+  tests/win32/test_d3d9_shader.cpp runtime/win32/d3d9_shader.cpp)
+target_include_directories(pes17_d3d9_shader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
+target_compile_options(pes17_d3d9_shader_test PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(pes17_d3d9_guest_test
   tests/win32/test_d3d9_guest.cpp
-  runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp
+  runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/win32_com.cpp
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp)
  target_include_directories(pes17_d3d9_guest_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_d3d9_guest_test PRIVATE -Wall -Wextra -Wpedantic)
@@ -93,7 +98,7 @@ else()
  # Direct3D 9: caminho de desenho (FVF, buffers, texturas, DrawPrimitive)
  add_executable(pes17_d3d9_draw_test
   tests/win32/test_d3d9_draw.cpp
-  runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp
+  runtime/win32/d3d9_guest.cpp runtime/win32/d3d9_shader.cpp runtime/win32/win32_com.cpp
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp)
  target_include_directories(pes17_d3d9_draw_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} runtime runtime/win32)
  target_compile_options(pes17_d3d9_draw_test PRIVATE -Wall -Wextra -Wpedantic)

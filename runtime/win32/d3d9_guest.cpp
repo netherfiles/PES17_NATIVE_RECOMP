@@ -19,6 +19,7 @@
 
 #include "d3d9_guest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include <vector>
 
 #include "d3d9_guest_methods.inc"
+#include "d3d9_shader.h"
 
 extern "C" bool Win32_InGuestRange(std::uint32_t address);
 
@@ -220,6 +222,11 @@ struct D3D9Device : Win32ComObject {
     std::uint32_t fvf = 0;
     std::int32_t softwareVertexProcessing = 0;
     std::uint32_t npatchMode = 0;
+    // Constantes de shader reais (512 registradores = 128 vec4 cada estagio).
+    float vertexConstants[256][4] = {};
+    float pixelConstants[256][4] = {};
+    std::uint32_t vertexConstantUsed = 0;
+    std::uint32_t pixelConstantUsed = 0;
 
     D3D9Device() {
         for (std::uint32_t state = 0; state < 256; ++state) renderStates[state] = 0;
@@ -1101,8 +1108,12 @@ GuestThunkFn g_surfaceMethods[13];
 Win32ComClass g_deviceClass;
 Win32ComClass g_swapChainClass;
 Win32ComClass g_surfaceClass;
+Win32ComClass g_vertexShaderClass;
+Win32ComClass g_pixelShaderClass;
+Win32ComClass g_vertexDeclClass;
 
 #include "d3d9_draw.inc"
+#include "d3d9_shader_objects.inc"
 
 const char* const kSwapChainNames[10] = {
     "QueryInterface", "AddRef", "Release", "Present", "GetFrontBufferData",
@@ -1190,12 +1201,22 @@ void InitClasses() {
         g_deviceMethods[77] = WIN32_COM_THUNK(device_SetSoftwareVertexProcessing);
         g_deviceMethods[78] = WIN32_COM_THUNK(device_GetSoftwareVertexProcessing);
         g_deviceMethods[79] = WIN32_COM_THUNK(device_SetNPatchMode);
-        g_deviceMethods[86] = WIN32_COM_THUNK(device_SetVertexDeclaration);
-        g_deviceMethods[87] = WIN32_COM_THUNK(device_GetVertexDeclaration);
-        g_deviceMethods[88] = WIN32_COM_THUNK(device_SetFVF);
-        g_deviceMethods[89] = WIN32_COM_THUNK(device_GetFVF);
+        // Indices exatos de d3d9.h (QI = 0). Estavam deslocados em 86..89, o
+        // que fazia SetVertexDeclaration/SetFVF escreverem em enderecos que o
+        // jogo passava como objetos.
+        g_deviceMethods[86] = WIN32_COM_THUNK(device_CreateVertexDeclaration);
+        g_deviceMethods[87] = WIN32_COM_THUNK(device_SetVertexDeclaration);
+        g_deviceMethods[88] = WIN32_COM_THUNK(device_GetVertexDeclaration);
+        g_deviceMethods[89] = WIN32_COM_THUNK(device_SetFVF);
+        g_deviceMethods[90] = WIN32_COM_THUNK(device_GetFVF);
+        g_deviceMethods[91] = WIN32_COM_THUNK(device_CreateVertexShader);
         g_deviceMethods[92] = WIN32_COM_THUNK(device_SetVertexShader);
         g_deviceMethods[93] = WIN32_COM_THUNK(device_GetVertexShader);
+        g_deviceMethods[94] = WIN32_COM_THUNK(device_SetVertexShaderConstantF);
+        g_deviceMethods[95] = WIN32_COM_THUNK(device_GetVertexShaderConstantF);
+        g_deviceMethods[106] = WIN32_COM_THUNK(device_CreatePixelShader);
+        g_deviceMethods[109] = WIN32_COM_THUNK(device_SetPixelShaderConstantF);
+        g_deviceMethods[110] = WIN32_COM_THUNK(device_GetPixelShaderConstantF);
         g_deviceMethods[100] = WIN32_COM_THUNK(device_SetStreamSource);
         g_deviceMethods[101] = WIN32_COM_THUNK(device_GetStreamSource);
         g_deviceMethods[104] = WIN32_COM_THUNK(device_SetIndices);
@@ -1250,6 +1271,7 @@ void InitClasses() {
         g_surfaceClass.methods = g_surfaceMethods;
 
         InitResourceClasses();
+        InitShaderClasses();
         return true;
     }();
     (void)initialized;

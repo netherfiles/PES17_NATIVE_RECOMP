@@ -614,6 +614,13 @@ std::uint32_t device_DrawPrimitive(std::uint32_t self, std::uint32_t primitiveTy
                                    std::uint32_t startVertex, std::uint32_t primitiveCount) {
     D3D9Device* dev = DeviceOf(self);
     if (!dev) return D3DERR_INVALIDCALL_;
+    // Shader ativo: os objetos sao criados e traduzidos para GLSL, mas o
+    // pipeline de shader ainda nao esta ligado ao backend. Desenhar pelo FVF
+    // antigo produziria geometria errada em silencio, entao recusamos.
+    if (dev && dev->vertexShader) {
+        Win32_Log("[d3d9] desenho com vertex shader: pipeline GLSL ainda nao ligado ao backend");
+        return D3DERR_NOTAVAILABLE_;
+    }
     if (!dev->streams[0][3]) return D3DERR_INVALIDCALL_;
     std::uint32_t count = 0;
     if (!PrimitiveVertexCount(primitiveType, primitiveCount, &count)) return D3DERR_INVALIDCALL_;
@@ -634,6 +641,13 @@ std::uint32_t device_DrawIndexedPrimitive(std::uint32_t self, std::uint32_t prim
                                           std::uint32_t primitiveCount) {
     D3D9Device* dev = DeviceOf(self);
     if (!dev) return D3DERR_INVALIDCALL_;
+    // Shader ativo: os objetos sao criados e traduzidos para GLSL, mas o
+    // pipeline de shader ainda nao esta ligado ao backend. Desenhar pelo FVF
+    // antigo produziria geometria errada em silencio, entao recusamos.
+    if (dev && dev->vertexShader) {
+        Win32_Log("[d3d9] desenho com vertex shader: pipeline GLSL ainda nao ligado ao backend");
+        return D3DERR_NOTAVAILABLE_;
+    }
     if (!dev->streams[0][3] || !dev->indices[1]) return D3DERR_INVALIDCALL_;
     std::uint32_t vertexCount = 0;
     if (!PrimitiveVertexCount(primitiveType, primitiveCount, &vertexCount)) return D3DERR_INVALIDCALL_;
