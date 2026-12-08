@@ -30,6 +30,8 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <locale.h>
+#include <mutex>
+#include <unordered_map>
 
 extern "C" {
 
@@ -153,43 +155,93 @@ double cr__CIsqrt(double x){return std::sqrt(x);}
 double cr__CItan(double x){return std::tan(x);}
 double cr__CItanh(double x){return std::tanh(x);}
 
-FILE* cr_fopen(const char*p,const char*m){return std::fopen(p,m);}
-int cr_fclose(FILE*f){return std::fclose(f);}
-size_t cr_fread(void*b,size_t s,size_t n,FILE*f){return std::fread(b,s,n,f);}
-size_t cr_fwrite(const void*b,size_t s,size_t n,FILE*f){return std::fwrite(b,s,n,f);}
-int cr_fseek(FILE*f,long o,int w){return std::fseek(f,o,w);}
-long cr_ftell(FILE*f){return std::ftell(f);}
-int cr_fflush(FILE*f){return std::fflush(f);}
-int cr_fgetc(FILE*f){return std::fgetc(f);}
-int cr_getc(FILE*f){return std::getc(f);}
-int cr_fputc(int c,FILE*f){return std::fputc(c,f);}
-char* cr_fgets(char*b,int n,FILE*f){return std::fgets(b,n,f);}
-int cr_fputs(const char*s,FILE*f){return std::fputs(s,f);}
-int cr_feof(FILE*f){return std::feof(f);}
-int cr_ferror(FILE*f){return std::ferror(f);}
-void cr_clearerr(FILE*f){std::clearerr(f);}
-int cr_fgetpos(FILE*f,fpos_t*p){return std::fgetpos(f,p);}
-int cr_fsetpos(FILE*f,const fpos_t*p){return std::fsetpos(f,p);}
-int cr_ungetc(int c,FILE*f){return std::ungetc(c,f);}
-int cr_fscanf(FILE*f,const char*fmt,...){va_list ap;va_start(ap,fmt);int r=vfscanf(f,fmt,ap);va_end(ap);return r;}
+// ---------------------------------------------------------------------------
+// Tabela de FILE*: o guest tem ponteiros de 32 bits e o host (x86-64/ARM64)
+// usa 48+ bits, entao devolver o FILE* cru truncava e quebrava todo o stdio.
+// O guest recebe um handle pequeno (0xF0000000+) e a traducao acontece aqui.
+// ---------------------------------------------------------------------------
+namespace {
+std::mutex g_fileMutex;
+std::unordered_map<std::uint32_t, FILE*> g_files;
+std::uint32_t g_nextFileHandle = 1;
+constexpr std::uint32_t kFileHandleBase = 0xF0000000u;
+
+std::uint32_t FileRawValue(FILE* f) {
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(f));
+}
+
+std::uint32_t FileHandleOf(FILE* f) {
+    if (!f) return 0;
+    std::lock_guard<std::mutex> lk(g_fileMutex);
+    const std::uint32_t handle = kFileHandleBase | g_nextFileHandle++;
+    g_files[handle] = f;
+    return handle;
+}
+
+FILE* FileFromHandle(std::uint32_t handle) {
+    std::lock_guard<std::mutex> lk(g_fileMutex);
+    auto it = g_files.find(handle);
+    return it == g_files.end() ? nullptr : it->second;
+}
+
+void FileDropHandle(std::uint32_t handle) {
+    std::lock_guard<std::mutex> lk(g_fileMutex);
+    g_files.erase(handle);
+}
+
+// Aceita handle guest e tambem FILE* do host (ex.: stdin/stdout de __iob_func).
+FILE* FileResolve(FILE* arg) {
+    if (!arg) return nullptr;
+    const std::uint32_t raw = FileRawValue(arg);
+    if ((raw & 0xFF000000u) == kFileHandleBase) {
+        if (FILE* f = FileFromHandle(raw)) return f;
+        return nullptr;
+    }
+    if (reinterpret_cast<std::uintptr_t>(arg) > 0xFFFFFFFFull) return arg;
+    return nullptr;
+}
+} // namespace
+
+extern "C" std::uint32_t Cr_FileHandleForHost(FILE* f) { return FileHandleOf(f); }
+extern "C" FILE* Cr_FileResolve(FILE* f) { return FileResolve(f); }
+
+extern "C" FILE* cr_fopen(const char*p,const char*m){return reinterpret_cast<FILE*>(static_cast<std::uintptr_t>(FileHandleOf(std::fopen(p,m))));}
+int cr_fclose(FILE*f){FILE* h=FileResolve(f);if(!h)return -1;const int r=std::fclose(h);FileDropHandle(FileRawValue(f));return r;}
+size_t cr_fread(void*b,size_t s,size_t n,FILE*f){FILE*h=FileResolve(f);return h?std::fread(b,s,n,h):0;}
+size_t cr_fwrite(const void*b,size_t s,size_t n,FILE*f){FILE*h=FileResolve(f);return h?std::fwrite(b,s,n,h):0;}
+int cr_fseek(FILE*f,long o,int w){FILE*h=FileResolve(f);return h?std::fseek(h,o,w):-1;}
+long cr_ftell(FILE*f){FILE*h=FileResolve(f);return h?std::ftell(h):-1;}
+int cr_fflush(FILE*f){FILE*h=FileResolve(f);return h?std::fflush(h):-1;}
+int cr_fgetc(FILE*f){FILE*h=FileResolve(f);return h?std::fgetc(h):EOF;}
+int cr_getc(FILE*f){FILE*h=FileResolve(f);return h?std::getc(h):EOF;}
+int cr_fputc(int c,FILE*f){FILE*h=FileResolve(f);return h?std::fputc(c,h):EOF;}
+char* cr_fgets(char*b,int n,FILE*f){FILE*h=FileResolve(f);return h?std::fgets(b,n,h):nullptr;}
+int cr_fputs(const char*s,FILE*f){FILE*h=FileResolve(f);return h?std::fputs(s,h):EOF;}
+int cr_feof(FILE*f){FILE*h=FileResolve(f);return h?std::feof(h):1;}
+int cr_ferror(FILE*f){FILE*h=FileResolve(f);return h?std::ferror(h):1;}
+void cr_clearerr(FILE*f){FILE*h=FileResolve(f);if(h)std::clearerr(h);}
+int cr_fgetpos(FILE*f,fpos_t*p){FILE*h=FileResolve(f);return h?std::fgetpos(h,p):-1;}
+int cr_fsetpos(FILE*f,const fpos_t*p){FILE*h=FileResolve(f);return h?std::fsetpos(h,p):-1;}
+int cr_ungetc(int c,FILE*f){FILE*h=FileResolve(f);return h?std::ungetc(c,h):EOF;}
+int cr_fscanf(FILE*f,const char*fmt,...){FILE*h=FileResolve(f);if(!h)return EOF;va_list ap;va_start(ap,fmt);int r=vfscanf(h,fmt,ap);va_end(ap);return r;}
 int cr_sscanf(const char*s,const char*fmt,...){va_list ap;va_start(ap,fmt);int r=vsscanf(s,fmt,ap);va_end(ap);return r;}
-int cr_fprintf(FILE*f,const char*fmt,...){va_list ap;va_start(ap,fmt);int r=vfprintf(f,fmt,ap);va_end(ap);return r;}
+int cr_fprintf(FILE*f,const char*fmt,...){FILE*h=FileResolve(f);if(!h)return -1;va_list ap;va_start(ap,fmt);int r=vfprintf(h,fmt,ap);va_end(ap);return r;}
 int cr_printf(const char*fmt,...){va_list ap;va_start(ap,fmt);int r=vprintf(fmt,ap);va_end(ap);return r;}
-int cr_setvbuf(FILE*f,char*b,int m,size_t s){return std::setvbuf(f,b,m,s);}
-FILE* cr_freopen(const char*p,const char*m,FILE*f){return std::freopen(p,m,f);}
+int cr_setvbuf(FILE*f,char*b,int m,size_t s){FILE*h=FileResolve(f);return h?std::setvbuf(h,b,m,s):-1;}
+FILE* cr_freopen(const char*p,const char*m,FILE*f){FILE*h=FileResolve(f);return reinterpret_cast<FILE*>(static_cast<std::uintptr_t>(FileHandleOf(std::freopen(p,m,h))));}
 int cr_remove(const char*p){return std::remove(p);}
 int cr_rename(const char*a,const char*b){return std::rename(a,b);}
-FILE* cr_tmpfile(void){return std::tmpfile();}
+FILE* cr_tmpfile(void){return reinterpret_cast<FILE*>(static_cast<std::uintptr_t>(FileHandleOf(std::tmpfile())));}
 char* cr_tmpnam(char*b){return std::tmpnam(b);}
-FILE* cr__popen(const char*c,const char*m){return popen(c,m);}
-int cr__pclose(FILE*f){return pclose(f);}
+FILE* cr__popen(const char*c,const char*m){return reinterpret_cast<FILE*>(static_cast<std::uintptr_t>(FileHandleOf(popen(c,m))));}
+int cr__pclose(FILE*f){FILE*h=FileResolve(f);return h?pclose(h):-1;}
 FILE* cr___iob_func(void){static FILE*a[3]={stdin,stdout,stderr};return a[0];}
 int cr__lock_file(FILE*f){(void)f;return 0;}
 void cr__unlock_file(FILE*f){(void)f;}
-int cr__fseeki64(FILE*f,long long o,int w){return fseeko(f,(off_t)o,w);}
+int cr__fseeki64(FILE*f,long long o,int w){FILE*h=FileResolve(f);return h?fseeko(h,(off_t)o,w):-1;}
 int cr__wfopen_s(FILE**f,const wchar_t*p,const wchar_t*m){(void)p;(void)m;if(f)*f=nullptr;return 1;}
-int cr_fopen_s(FILE**f,const char*p,const char*m){if(f)*f=std::fopen(p,m);return (f&&*f)?0:1;}
-int cr_freopen_s(FILE**f,const char*p,const char*m,FILE*old){if(f)*f=std::freopen(p,m,old);return (f&&*f)?0:1;}
+int cr_fopen_s(FILE**f,const char*p,const char*m){if(!f)return 1;FILE*h=std::fopen(p,m);*f=reinterpret_cast<FILE*>(static_cast<std::uintptr_t>(FileHandleOf(h)));return h?0:1;}
+int cr_freopen_s(FILE**f,const char*p,const char*m,FILE*old){if(!f)return 1;FILE*h=std::freopen(p,m,FileResolve(old));*f=reinterpret_cast<FILE*>(static_cast<std::uintptr_t>(FileHandleOf(h)));return h?0:1;}
 
 clock_t cr_clock(void){return std::clock();}
 time_t cr_time(time_t*t){time_t now=std::time(nullptr);if(t)*t=now;return now;}

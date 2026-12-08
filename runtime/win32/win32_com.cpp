@@ -171,6 +171,7 @@ constexpr std::array<TrapFn, sizeof...(I)> MakeTraps(std::index_sequence<I...>) 
 const std::array<TrapFn, 128> kTraps = MakeTraps(std::make_index_sequence<128>{});
 
 Win32GuestCallFn g_guestCall = nullptr;
+Win32GuestResultFn g_guestResult = nullptr;
 
 std::uint32_t TrapThunkVa(std::uint32_t slot, const char* name) {
     if (slot >= kTraps.size()) return 0;
@@ -187,6 +188,17 @@ std::uint32_t TrapThunkVa(std::uint32_t slot, const char* name) {
 // Gancho de chamada guest (instalado por BindWin32Memory)
 // ---------------------------------------------------------------------------
 extern "C" void Win32_SetGuestCallHook(Win32GuestCallFn fn) { g_guestCall = fn; }
+
+// Resultado (EAX) da ultima chamada guest: usado por SendMessage/WndProc para
+// devolver ao guest o valor que o codigo recompilado retornou.
+extern "C" void Win32_SetGuestResultHook(Win32GuestResultFn fn) { g_guestResult = fn; }
+
+extern "C" std::uint32_t Win32_CallGuestEax(std::uint32_t target, const std::uint32_t* args,
+                                            std::uint32_t nargs) {
+    if (!Win32_CallGuest(target, args, nargs)) return 0;
+    Win32GuestResultFn fn = g_guestResult;
+    return fn ? fn() : 0;
+}
 
 extern "C" bool Win32_CallGuest(std::uint32_t target, const std::uint32_t* args, std::uint32_t nargs) {
     Win32GuestCallFn fn = g_guestCall;

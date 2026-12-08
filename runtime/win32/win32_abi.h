@@ -18,6 +18,10 @@
 struct GuestCPU {
     uint32_t eax = 0, ecx = 0, edx = 0, ebx = 0;
     uint32_t esp = 0, ebp = 0, esi = 0, edi = 0;
+    // x87 ST(0) espelhado: funcoes que devolvem double usam st0 como registrador
+    // de retorno (convencao x86). DispatchWin32Thunk copia para o MachineState.
+    long double st0 = 0.0L;
+    bool st0Set = false;
 };
 #endif
 
@@ -89,7 +93,8 @@ inline void SetReturn(GuestCPU& cpu, R v) {
             cpu.eax = Win32_HostToGuest(reinterpret_cast<const void*>(v));
         }
     } else if constexpr (std::is_floating_point_v<R>) {
-        static_assert(sizeof(R) == 0, "retorno float/double (x87 st0) nao suportado");
+        cpu.st0 = static_cast<long double>(v);
+        cpu.st0Set = true;
     } else if constexpr (kIsWide<R>) {
         const uint64_t u = static_cast<uint64_t>(v);
         cpu.eax = static_cast<uint32_t>(u);

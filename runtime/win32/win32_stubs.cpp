@@ -319,12 +319,24 @@ constexpr uint32_t kModuleStride     = 0x10000u;
 constexpr uint32_t kModuleMax        = 256u;
 constexpr uint32_t kMainModuleHandle = 0x00400000u;   // imagem base típica do .exe
 
+// Import de DADOS (ex.: msvcr100!__argc, _acmdl, _HUGE): a IAT precisa guardar
+// o ENDERECO da variavel guest, nao um thunk. O blob e alocado no heap guest na
+// primeira resolucao (o heap so existe depois de BindWin32Memory).
+struct DataExport {
+    std::vector<uint8_t> bytes;
+    uint32_t guest = 0;
+};
+
+extern "C" bool Win32_GuestHeapConfigured();
+extern "C" uint32_t Win32_GuestAlloc(uint32_t bytes);
+
 struct Registry {
     std::mutex                              m;
     std::vector<void*>                      fns;        // índice = (thunk - kThunkBase) / stride
     std::unordered_map<std::string, uint32_t> byKey;    // "dll!func" -> índice
     std::vector<std::string>                modules;    // índice -> nome normalizado
     std::unordered_map<std::string, uint32_t> moduleIdx;
+    std::unordered_map<std::string, DataExport> data;    // "dll!variavel" -> blob guest
 
     Registry() {
         // DLLs de sistema "conhecidas": LoadLibraryA tem sucesso mesmo sem exports ainda.
@@ -375,6 +387,7 @@ bool DecodeModule(HMODULE h, uint32_t& idx, const Registry& reg) {   // m travad
 } // namespace
 
 extern "C" uint32_t Win32_RegisterExport(const char* dll, const char* name, void* hostFn) {
+    // (implementacao abaixo; declaracao antecipada para Win32_RegisterOrdinalExport)
     Registry& reg = R();
     std::lock_guard<std::mutex> lk(reg.m);
     const std::string d = NormalizeDll(dll);
@@ -397,15 +410,90 @@ extern "C" uint32_t Win32_RegisterExport(const char* dll, const char* name, void
     return kThunkBase + idx * kThunkStride;
 }
 
-extern "C" uint32_t Win32_ResolveImport(const char* dll, const char* name) {
+// Exports por ORDINAL (dsound!3, oleaut32!2, ws2_32!9 ...). A chave usa o mesmo
+// formato do GetProcAddress: "dll!#<ordinal>".
+extern "C" uint32_t Win32_RegisterOrdinalExport(const char* dll, std::uint16_t ordinal, void* hostFn);
+extern "C" uint32_t Win32_ResolveImportOrdinal(const char* dll, std::uint16_t ordinal);
+
+extern "C" uint32_t Win32_RegisterDataExport(const char* dll, const char* name,
+                                             const void* bytes, uint32_t size) {
+    if (!dll || !name) return 0;
     Registry& reg = R();
     std::lock_guard<std::mutex> lk(reg.m);
-    auto it = reg.byKey.find(NormalizeDll(dll) + "!" + name);
+    DataExport entry;
+    const auto* first = static_cast<const uint8_t*>(bytes);
+    if (first && size) entry.bytes.assign(first, first + size);
+    else entry.bytes.assign(size ? size : 1u, 0);
+    reg.data[NormalizeDll(dll) + "!" + name] = std::move(entry);
+    return 1;
+}
+
+namespace {
+
+// Devolve o VA guest do blob de dados, alocando-o na primeira chamada. 0 = nao existe.
+uint32_t ResolveDataLocked(Registry& reg, const std::string& key) {   // reg.m travado
+    auto it = reg.data.find(key);
+    if (it == reg.data.end()) return 0;
+    if (it->second.guest) return it->second.guest;
+    if (!Win32_GuestHeapConfigured()) {
+        Win32_Log("Import de dados %s: heap guest ainda nao configurado", key.c_str());
+        return 0;
+    }
+    const uint32_t bytes = static_cast<uint32_t>(it->second.bytes.size());
+    const uint32_t addr = Win32_GuestAlloc(bytes ? bytes : 1u);
+    if (!addr) {
+        Win32_Log("Import de dados %s: heap guest esgotado", key.c_str());
+        return 0;
+    }
+    std::memcpy(Win32_GuestToHost(addr), it->second.bytes.data(), bytes);
+    it->second.guest = addr;
+    return addr;
+}
+
+} // namespace
+
+extern "C" uint32_t Win32_RegisterOrdinalExport(const char* dll, std::uint16_t ordinal, void* hostFn) {
+    if (!dll) return 0;
+    Registry& reg = R();
+    std::lock_guard<std::mutex> lk(reg.m);
+    const std::string d = NormalizeDll(dll);
+    reg.AddModule(d);
+    const std::string key = d + "!#" + std::to_string(ordinal);
+    auto it = reg.byKey.find(key);
+    if (it != reg.byKey.end()) {
+        reg.fns[it->second] = hostFn;
+        return kThunkBase + it->second * kThunkStride;
+    }
+    const uint32_t idx = static_cast<uint32_t>(reg.fns.size());
+    if (kThunkBase + idx * kThunkStride >= kThunkLimit) return 0;
+    reg.fns.push_back(hostFn);
+    reg.byKey[key] = idx;
+    return kThunkBase + idx * kThunkStride;
+}
+
+extern "C" uint32_t Win32_ResolveImportOrdinal(const char* dll, std::uint16_t ordinal) {
+    if (!dll) return 0;
+    Registry& reg = R();
+    std::lock_guard<std::mutex> lk(reg.m);
+    const std::string key = NormalizeDll(dll) + "!#" + std::to_string(ordinal);
+    auto it = reg.byKey.find(key);
     if (it == reg.byKey.end()) {
-        Win32_Log("Import NAO IMPLEMENTADO: %s!%s", NormalizeDll(dll).c_str(), name);
+        Win32_Log("Import por ordinal NAO IMPLEMENTADO: %s!#%u", NormalizeDll(dll).c_str(), ordinal);
         return 0;
     }
     return kThunkBase + it->second * kThunkStride;
+}
+
+extern "C" uint32_t Win32_ResolveImport(const char* dll, const char* name) {
+    Registry& reg = R();
+    std::lock_guard<std::mutex> lk(reg.m);
+    const std::string key = NormalizeDll(dll) + "!" + name;
+    auto it = reg.byKey.find(key);
+    if (it != reg.byKey.end()) return kThunkBase + it->second * kThunkStride;
+    const uint32_t dataVa = ResolveDataLocked(reg, key);
+    if (dataVa) return dataVa;
+    Win32_Log("Import NAO IMPLEMENTADO: %s!%s", NormalizeDll(dll).c_str(), name);
+    return 0;
 }
 
 extern "C" bool Win32_IsThunkAddress(uint32_t a) {
@@ -467,12 +555,13 @@ WIN32_API FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
 
     const std::string key = reg.modules[midx] + "!" + fn;
     auto it = reg.byKey.find(key);
-    if (it == reg.byKey.end()) {
-        Win32_Log("GetProcAddress MISS: %s", key.c_str());   // => stub faltando
-        SetLastError(ERROR_PROC_NOT_FOUND);
-        return nullptr;
-    }
-    return reinterpret_cast<FARPROC>(static_cast<uintptr_t>(kThunkBase + it->second * kThunkStride));
+    if (it != reg.byKey.end())
+        return reinterpret_cast<FARPROC>(static_cast<uintptr_t>(kThunkBase + it->second * kThunkStride));
+    const uint32_t dataVa = ResolveDataLocked(reg, key);
+    if (dataVa) return reinterpret_cast<FARPROC>(static_cast<uintptr_t>(dataVa));
+    Win32_Log("GetProcAddress MISS: %s", key.c_str());   // => stub faltando
+    SetLastError(ERROR_PROC_NOT_FOUND);
+    return nullptr;
 }
 
 // ============================================================================

@@ -12,6 +12,10 @@ namespace {
 
 MachineState* g_boundState = nullptr;
 
+std::uint32_t GuestEaxImpl() {
+    return g_boundState ? g_boundState->reg(ir::Register::EAX) : 0u;
+}
+
 // Chama uma funcao guest a partir do host (callbacks de enumeracao COM).
 // Monta os argumentos e um endereco de retorno na pilha guest, despacha e
 // restaura ESP: o codigo recompilado consome o retorno, nao os argumentos.
@@ -38,12 +42,13 @@ bool CallGuestImpl(std::uint32_t target, const std::uint32_t* args, std::uint32_
 } // namespace
 
 void BindWin32Memory(MachineState& state) {
-    // host = hostBase + guest  =>  hostBase = (ponteiro do 1o byte) - (endereço guest do 1o byte).
-    // Aritmética em uintptr_t: hostBase pode ser "negativo"; o wrap é intencional e correto.
+    // (GuestEaxImpl usa g_boundState; declarado antes de ser usado.)
+    // Win32_ConfigureGuestMemory espera o ponteiro HOST do primeiro byte da
+    // janela guest (guest_lo) e calcula host = hostBase + (guest - guest_lo).
+    // Passar (data() - base) aqui deslocava toda a memoria guest pelo ImageBase.
     auto& mem = state.memory;
     const std::uintptr_t first = reinterpret_cast<std::uintptr_t>(mem.data());
-    const std::uintptr_t hostBase = first - static_cast<std::uintptr_t>(mem.base());
-    Win32_ConfigureGuestMemory(reinterpret_cast<void*>(hostBase), mem.base(),
+    Win32_ConfigureGuestMemory(reinterpret_cast<void*>(first), mem.base(),
                                static_cast<std::uint64_t>(mem.base()) + mem.size());
 
     // Heap guest dos objetos COM: 7 MiB no topo da memoria, com 1 MiB de guarda.
@@ -63,6 +68,7 @@ void BindWin32Memory(MachineState& state) {
 
     g_boundState = &state;
     Win32_SetGuestCallHook(&CallGuestImpl);
+    Win32_SetGuestResultHook(&GuestEaxImpl);
 }
 
 bool DispatchWin32Thunk(MachineState& state, std::uint32_t target) {
@@ -74,7 +80,19 @@ bool DispatchWin32Thunk(MachineState& state, std::uint32_t target) {
     cpu.eax = state.reg(ir::Register::EAX);
     cpu.edx = state.reg(ir::Register::EDX);
     cpu.esp = state.reg(ir::Register::ESP);
-    return Win32_DispatchThunk(cpu, target);
+    // ST(0) e o registrador de retorno de double no x86: expomos o topo da pilha
+    // x87 ao thunk e, se ele escreveu, devolvemos o valor ao MachineState.
+    cpu.st0 = state.fpu(0);
+    const bool dispatched = Win32_DispatchThunk(cpu, target);
+    if (dispatched) {
+        // O thunk roda sobre copias: sem devolver EAX/EDX/ESP o resultado da
+        // funcao Win32 (e a pilha limpa pelo stdcall) era descartado.
+        state.reg(ir::Register::EAX) = cpu.eax;
+        state.reg(ir::Register::EDX) = cpu.edx;
+        state.reg(ir::Register::ESP) = cpu.esp;
+        if (cpu.st0Set) state.fpu(0) = cpu.st0;
+    }
+    return dispatched;
 }
 
 } // namespace pes17::execution

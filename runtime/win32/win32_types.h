@@ -286,8 +286,15 @@ typedef OVERLAPPED* LPOVERLAPPED;
 #define ERROR_INVALID_PARAMETER     87u
 #define ERROR_MOD_NOT_FOUND         126u
 #define ERROR_PROC_NOT_FOUND        127u
-#define ERROR_ALREADY_EXISTS        183u
-#define ERROR_INVALID_ADDRESS       487u
+#define ERROR_ALREADY_EXISTS          183u
+#define ERROR_INVALID_ADDRESS         487u
+#define ERROR_INSUFFICIENT_BUFFER     122u
+#define ERROR_CALL_NOT_IMPLEMENTED    120u
+#define ERROR_NOT_SUPPORTED           50u
+#define ERROR_INVALID_SID             1305u
+#define ERROR_NONE_MAPPED             1332u
+#define ERROR_RESOURCE_NAME_NOT_FOUND 1814u
+#define ERROR_RESOURCE_TYPE_NOT_FOUND 1815u
 
 // Memória virtual
 #define MEM_COMMIT       0x00001000u
@@ -385,6 +392,13 @@ extern "C" std::uint32_t Win32_HostToGuest(const void* hostPointer);
 
 extern "C" uint32_t Win32_RegisterExport(const char* dll, const char* name, void* hostFn);
 extern "C" uint32_t Win32_ResolveImport(const char* dll, const char* name);
+extern "C" uint32_t Win32_ResolveImportOrdinal(const char* dll, std::uint16_t ordinal);
+extern "C" uint32_t Win32_RegisterOrdinalExport(const char* dll, std::uint16_t ordinal, void* hostFn);
+
+// Import de dados (variavel exportada por uma DLL, ex.: msvcr100!__argc).
+// A IAT recebe o VA guest do blob, nao um thunk.
+extern "C" uint32_t Win32_RegisterDataExport(const char* dll, const char* name,
+                                             const void* bytes, uint32_t size);
 extern "C" void* Win32_ResolveThunk(uint32_t guestAddr);
 extern "C" bool  Win32_IsThunkAddress(uint32_t guestAddr);
 

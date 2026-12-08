@@ -40,6 +40,8 @@ extern "C" void Win32_ConfigureGuestMemory(
               host_base, guest_lo, static_cast<unsigned long long>(guest_hi));
 }
 
+// Contrato: g_hostBase e o ponteiro HOST do primeiro byte da janela guest
+// (guest_lo). host = g_hostBase + (guest - guest_lo).
 extern "C" void* Win32_GuestToHost(std::uint32_t guestAddress) {
     if (guestAddress == 0) return nullptr;
     if (!InGuestRange(guestAddress))

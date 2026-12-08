@@ -48,10 +48,10 @@ run_test pes17_bat_test \
 
 run_test pes17_d3dx_test \
   tests/win32/test_d3dx9_batman.cpp runtime/win32/d3dx9_batman.cpp \
-  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
+  runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_com.cpp
 
 run_test pes17_win32_find_test \
-  tests/win32/test_find_virtual.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_stubs.cpp
+  tests/win32/test_find_virtual.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/win32_stubs.cpp runtime/win32/win32_com.cpp
 
 run_test pes17_com_bridge_test \
   tests/win32/test_com_bridge.cpp runtime/win32/win32_com.cpp \
@@ -65,6 +65,13 @@ run_test pes17_d3d9_draw_test \
   tests/win32/test_d3d9_draw.cpp runtime/win32/d3d9_guest.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
 
+run_test pes17_import_essentials_test \
+  tests/win32/test_import_essentials.cpp runtime/execution/machine_state.cpp \
+  runtime/execution/function_registry.cpp runtime/win32/win32_stubs.cpp \
+  runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp \
+  runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp \
+  runtime/win32/win32_bridge.cpp runtime/win32/win32_com.cpp runtime/win32/win32_init_batch.cpp
+
 run_test pes17_dinput8_guest_test \
   tests/win32/test_dinput8_guest.cpp runtime/win32/dinput8_guest.cpp runtime/win32/win32_com.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp
@@ -72,9 +79,10 @@ run_test pes17_dinput8_guest_test \
 # PE loader: precisa de um executavel PE32 real; sem ele o teste e declarado SKIP.
 PE_EXE=${PES17_TEST_PE:-${ROOT}/../.tmp/exe/pes2013.exe}
 build_only pes17_pe_loader_test \
-  runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/pe_loader_test.cpp \
+  runtime/pe/pe_image.cpp runtime/pe/pe_loader.cpp runtime/pe/entry_point.cpp runtime/pe/pe_loader_test.cpp \
   runtime/execution/machine_state.cpp runtime/execution/function_registry.cpp \
   runtime/win32/win32_stubs.cpp runtime/win32/win32_file_stubs.cpp runtime/win32/crt_stubs.cpp \
+  runtime/win32/win32_essentials.cpp runtime/win32/win32_crt_variadic.cpp \
   runtime/win32/win32_bridge.cpp runtime/win32/d3dx9_batman.cpp runtime/win32/win32_init_batch.cpp \
   runtime/win32/win32_com.cpp runtime/win32/d3d9_guest.cpp runtime/win32/dinput8_guest.cpp
 if [ -f "${PE_EXE}" ]; then

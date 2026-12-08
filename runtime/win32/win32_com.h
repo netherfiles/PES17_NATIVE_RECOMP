@@ -41,6 +41,12 @@ using Win32GuestCallFn = bool (*)(std::uint32_t target, const std::uint32_t* arg
 extern "C" void Win32_SetGuestCallHook(Win32GuestCallFn fn);
 extern "C" bool Win32_CallGuest(std::uint32_t target, const std::uint32_t* args, std::uint32_t nargs);
 
+// Leitura do EAX do guest depois de Win32_CallGuest (retorno de WndProc).
+using Win32GuestResultFn = std::uint32_t (*)(void);
+extern "C" void Win32_SetGuestResultHook(Win32GuestResultFn fn);
+extern "C" std::uint32_t Win32_CallGuestEax(std::uint32_t target, const std::uint32_t* args,
+                                            std::uint32_t nargs);
+
 // ---------------------------------------------------------------------------
 // Objetos COM
 // ---------------------------------------------------------------------------
