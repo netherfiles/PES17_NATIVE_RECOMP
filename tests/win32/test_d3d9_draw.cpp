@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 static int failures = 0;
@@ -86,6 +87,60 @@ struct Recorder {
 static Recorder g_rec;
 static std::uint8_t g_caps[304];
 
+// Backend de shader: grava o programa recebido e o draw packet cru.
+struct ShaderRecorder {
+    int programsCreated = 0;
+    int programsDestroyed = 0;
+    int shaderDraws = 0;
+    std::string vsGlsl;
+    std::string psGlsl;
+    std::vector<Win32D3D9ShaderAttribute> attributes;
+    void* lastProgram = nullptr;
+    const std::uint8_t* stream0 = nullptr;
+    std::uint32_t stream0Bytes = 0;
+    std::vector<std::uint32_t> indices;
+    std::uint32_t startVertex = 0;
+    std::uint32_t vertexCount = 0;
+    std::uint32_t vertexConstantsCount = 0;
+    std::uint32_t pixelConstantsCount = 0;
+    std::uint32_t textureCount = 0;
+    void* texture0 = nullptr;
+};
+static ShaderRecorder g_shader;
+static int g_shaderProgramToken = 0;
+
+static void* RecCreateShaderProgram(void*, const Win32D3D9ShaderProgramDesc* desc,
+                                    std::int32_t* outHr) {
+    if (outHr) *outHr = static_cast<std::int32_t>(kD3DERR_INVALIDCALL);
+    if (!desc || !desc->vertexGlsl || !desc->fragmentGlsl || !desc->attributeCount ||
+        !desc->attributes)
+        return nullptr;
+    ++g_shader.programsCreated;
+    g_shader.vsGlsl = desc->vertexGlsl;
+    g_shader.psGlsl = desc->fragmentGlsl;
+    g_shader.attributes.assign(desc->attributes, desc->attributes + desc->attributeCount);
+    if (outHr) *outHr = 0;
+    return &g_shaderProgramToken;
+}
+
+static void RecDestroyShaderProgram(void*, void*) { ++g_shader.programsDestroyed; }
+
+static std::int32_t RecDrawShader(void*, void* program, const Win32D3D9ShaderDrawPacket* packet) {
+    if (!program || !packet || !packet->streams) return static_cast<std::int32_t>(kD3DERR_INVALIDCALL);
+    ++g_shader.shaderDraws;
+    g_shader.lastProgram = program;
+    g_shader.stream0 = packet->streams[0];
+    g_shader.stream0Bytes = packet->streamBytes ? packet->streamBytes[0] : 0;
+    g_shader.indices.assign(packet->indices, packet->indices + packet->indexCount);
+    g_shader.startVertex = packet->startVertex;
+    g_shader.vertexCount = packet->vertexCount;
+    g_shader.vertexConstantsCount = packet->vertexConstantCount;
+    g_shader.pixelConstantsCount = packet->pixelConstantCount;
+    g_shader.textureCount = packet->textureCount;
+    g_shader.texture0 = packet->textures[0];
+    return 0;
+}
+
 static void* RecCreateDevice(const D3DPRESENT_PARAMETERS9*, std::int32_t* outHr) {
     ++g_rec.devicesCreated;
     if (outHr) *outHr = 0;
@@ -153,6 +208,9 @@ static Win32D3D9Backend MakeBackend(bool withResources) {
         backend.uploadTexture = &RecUpload;
         backend.destroyTexture = &RecDestroyTexture;
         backend.draw = &RecDraw;
+        backend.createShaderProgram = &RecCreateShaderProgram;
+        backend.destroyShaderProgram = &RecDestroyShaderProgram;
+        backend.drawShader = &RecDrawShader;
     }
     return backend;
 }
@@ -320,8 +378,8 @@ int main() {
     const std::uint32_t vsCode = kBase + 0x4A000u;
     const std::uint32_t vsTokens[] = {
         0xFFFE0300u,
-        31u, 0u, DstTok(1u, 0u),                            // dcl_position v0
-        31u, (5u << 16), DstTok(1u, 1u),                    // dcl_texcoord0 v1
+        31u, DstTok(1u, 0u), 0u,                            // dcl_position v0
+        31u, DstTok(1u, 1u), 5u,                          // dcl_texcoord0 v1
         20u, DstTok(4u, 0u), SrcTok(1u, 0u), SrcTok(2u, 0u),// m4x4 oPos, v0, c0
         1u, DstTok(6u, 0u), SrcTok(1u, 1u),                 // mov oT0, v1
         0x0000FFFFu,
@@ -366,8 +424,8 @@ int main() {
     const std::uint32_t psCode = kBase + 0x4B000u;
     const std::uint32_t psTokens[] = {
         0xFFFE0300u,
-        31u, (5u << 16), DstTok(1u, 0u),                    // dcl_texcoord0 v0
-        31u, 0x90000000u, DstTok(10u, 0u),                  // dcl_2d s0
+        31u, DstTok(1u, 0u), 5u,                          // dcl_texcoord0 v0
+        31u, DstTok(10u, 0u), 0x90000000u,                  // dcl_2d s0
         66u, DstTok(0u, 0u), SrcTok(3u, 0u), SrcTok(10u, 0u), // texld r0, t0, s0
         1u, DstTok(8u, 0u), SrcTok(0u, 0u),                 // mov oC0, r0
         0x0000FFFFu,
@@ -409,6 +467,39 @@ int main() {
     CHECK(Call(device, 88, {outDeclCur}).eax == kD3D_OK && ReadU32(outDeclCur) == decl,
           "GetVertexDeclaration devolve a declaracao corrente");
 
+    // ---- desenho pelo pipeline de shader (VS/PS traduzidos + declaracao) ----
+    CHECK(Call(device, 89, {0u}).eax == kD3D_OK, "SetFVF(0) para forcar o caminho de shader");
+    CHECK(Call(device, 81, {4u, 0u, 1u}).eax == kD3D_OK,
+          "DrawPrimitive com vertex shader usa o pipeline de shader");
+    CHECK(g_shader.programsCreated == 1, "um programa GLSL foi criado para o par VS/PS");
+    CHECK(g_shader.vsGlsl.find("gl_Position") != std::string::npos,
+          "GLSL do vertex shader chegou ao backend");
+    CHECK(g_shader.psGlsl.find("_oC0") != std::string::npos,
+          "GLSL do pixel shader chegou ao backend");
+    CHECK(g_shader.attributes.size() == 2, "duas entradas do VS ligadas a declaracao");
+    CHECK(!g_shader.attributes.empty() && g_shader.attributes[0].location == 0 &&
+              g_shader.attributes[0].type == 2,
+          "v0 ligado a POSITION0 como FLOAT3");
+    CHECK(!g_shader.attributes.empty() &&
+              g_shader.attributes[0].stride == sizeof(FvfVertex),
+          "stride do stream aplicado ao atributo");
+    CHECK(!g_shader.attributes.empty() && g_shader.attributes[1].location == 1 &&
+              g_shader.attributes[1].offset == 12u,
+          "v1 ligado a TEXCOORD0 no offset 12");
+    CHECK(g_shader.shaderDraws == 1 && g_shader.stream0 != nullptr,
+          "backend recebeu o stream cru do vertex buffer");
+    CHECK(g_shader.vertexCount == 3u && g_shader.startVertex == 0u,
+          "contagem de vertices do shader correta");
+    CHECK(g_shader.vertexConstantsCount == 1u, "constantes do VS chegaram ao backend");
+    CHECK(g_shader.textureCount >= 1u && g_shader.texture0 == g_rec.lastTexture,
+          "textura do estagio 0 chegou ao programa de shader");
+
+    CHECK(Call(device, 82, {4u, 1u, 0u, 3u, 0u, 1u}).eax == kD3D_OK,
+          "DrawIndexedPrimitive com shader");
+    CHECK(g_shader.indices.size() == 3 && g_shader.indices[0] == 1u,
+          "BaseVertexIndex somado aos indices do draw de shader");
+    CHECK(g_shader.programsCreated == 1, "programa de shader reaproveitado do cache");
+
     CHECK(Call(device, 92, {0u}).eax == kD3D_OK, "SetVertexShader(0)");
     CHECK(Call(device, 107, {0u}).eax == kD3D_OK, "SetPixelShader(0)");
     CHECK(Call(device, 87, {0u}).eax == kD3D_OK, "SetVertexDeclaration(0)");
@@ -436,8 +527,8 @@ int main() {
     }
 
     // ---- contadores reais ----
-    CHECK(Win32D3D9_DrawCalls() == 3u, "3 draw calls reais chegaram ao backend");
-    CHECK(Win32D3D9_DrawnVertices() == 9u, "9 vertices desenhados");
+    CHECK(Win32D3D9_DrawCalls() == 5u, "5 draw calls reais (3 FVF + 2 shader) chegaram ao backend");
+    CHECK(Win32D3D9_DrawnVertices() == 15u, "15 vertices/indices desenhados");
 
     // ---- dispositivo destruido: textura e recursos vivos ate o Release ----
     CHECK(Call(texture, 2, {}).eax == 0u, "Release da textura do teste");

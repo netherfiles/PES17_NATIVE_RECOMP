@@ -45,6 +45,11 @@ constexpr std::uint32_t D3DRTYPE_TEXTURE_ = 3u;
 constexpr std::uint32_t D3DRTYPE_VERTEXBUFFER_ = 5u;
 constexpr std::uint32_t D3DRTYPE_INDEXBUFFER_ = 6u;
 
+std::uint32_t DispatchShaderDraw(D3D9Device* dev, std::uint32_t primitiveType,
+                                 std::uint32_t startVertex, std::uint32_t vertexCount,
+                                 std::uint32_t startIndex, std::uint32_t indexCount,
+                                 std::uint32_t baseVertex, bool indexed);
+
 std::uint32_t g_drawCalls = 0;
 std::uint32_t g_drawnVertices = 0;
 
@@ -614,12 +619,12 @@ std::uint32_t device_DrawPrimitive(std::uint32_t self, std::uint32_t primitiveTy
                                    std::uint32_t startVertex, std::uint32_t primitiveCount) {
     D3D9Device* dev = DeviceOf(self);
     if (!dev) return D3DERR_INVALIDCALL_;
-    // Shader ativo: os objetos sao criados e traduzidos para GLSL, mas o
-    // pipeline de shader ainda nao esta ligado ao backend. Desenhar pelo FVF
-    // antigo produziria geometria errada em silencio, entao recusamos.
-    if (dev && dev->vertexShader) {
-        Win32_Log("[d3d9] desenho com vertex shader: pipeline GLSL ainda nao ligado ao backend");
-        return D3DERR_NOTAVAILABLE_;
+    // Vertex shader ativo: vai pelo pipeline de shader (GLSL traduzido), nunca
+    // pelo decodificador de FVF.
+    if (dev->vertexShader) {
+        std::uint32_t count = 0;
+        if (!PrimitiveVertexCount(primitiveType, primitiveCount, &count)) return D3DERR_INVALIDCALL_;
+        return DispatchShaderDraw(dev, primitiveType, startVertex, count, 0u, 0u, 0u, false);
     }
     if (!dev->streams[0][3]) return D3DERR_INVALIDCALL_;
     std::uint32_t count = 0;
@@ -641,12 +646,11 @@ std::uint32_t device_DrawIndexedPrimitive(std::uint32_t self, std::uint32_t prim
                                           std::uint32_t primitiveCount) {
     D3D9Device* dev = DeviceOf(self);
     if (!dev) return D3DERR_INVALIDCALL_;
-    // Shader ativo: os objetos sao criados e traduzidos para GLSL, mas o
-    // pipeline de shader ainda nao esta ligado ao backend. Desenhar pelo FVF
-    // antigo produziria geometria errada em silencio, entao recusamos.
-    if (dev && dev->vertexShader) {
-        Win32_Log("[d3d9] desenho com vertex shader: pipeline GLSL ainda nao ligado ao backend");
-        return D3DERR_NOTAVAILABLE_;
+    // Vertex shader ativo: pipeline de shader com indices crus.
+    if (dev->vertexShader) {
+        std::uint32_t count = 0;
+        if (!PrimitiveVertexCount(primitiveType, primitiveCount, &count)) return D3DERR_INVALIDCALL_;
+        return DispatchShaderDraw(dev, primitiveType, 0u, 0u, startIndex, count, baseVertexIndex, true);
     }
     if (!dev->streams[0][3] || !dev->indices[1]) return D3DERR_INVALIDCALL_;
     std::uint32_t vertexCount = 0;
@@ -769,6 +773,200 @@ const char* const kBufferNames[13] = {
     "QueryInterface", "AddRef", "Release", "GetDevice", "SetPrivateData", "GetPrivateData",
     "FreePrivateData", "SetPriority", "GetPriority", "PreLoad", "GetType", "Lock", "Unlock"};
 const std::uint8_t kBufferArgs[13] = {3, 1, 1, 2, 4, 4, 2, 2, 1, 1, 1, 6, 1};
+
+
+// ---------------------------------------------------------------------------
+// Caminho de shader: programa VS/PS traduzido + streams crus
+// ---------------------------------------------------------------------------
+D3D9Shader* ShaderObject(std::uint32_t guestVa) {
+    if (!guestVa) return nullptr;
+    Win32ComObject* object = Win32Com_Host(guestVa);
+    return object ? dynamic_cast<D3D9Shader*>(object) : nullptr;
+}
+
+void* FindShaderProgram(D3D9Device* dev, std::uint32_t vs, std::uint32_t ps, std::uint32_t decl) {
+    for (std::uint32_t i = 0; i < dev->shaderProgramCount; ++i) {
+        const auto& entry = dev->shaderPrograms[i];
+        if (entry.program && entry.vs == vs && entry.ps == ps && entry.decl == decl)
+            return entry.program;
+    }
+    return nullptr;
+}
+
+// Monta o programa a partir do GLSL gerado e da declaracao de vertice real.
+// Devolve nullptr (com log) se faltar pixel shader, declaracao ou ligacao.
+void* BuildShaderProgram(D3D9Device* dev) {
+    if (!dev->backend || !dev->backend->createShaderProgram) return nullptr;
+    D3D9Shader* vs = ShaderObject(dev->vertexShader);
+    if (!vs) {
+        Win32_Log("[d3d9] desenho: vertex shader invalido");
+        return nullptr;
+    }
+    D3D9Shader* ps = ShaderObject(dev->pixelShader);
+    if (!ps) {
+        Win32_Log("[d3d9] desenho: vertex shader sem pixel shader (pipeline fixo nao suportado)");
+        return nullptr;
+    }
+    Win32ComObject* declObject = dev->vertexDeclaration ? Win32Com_Host(dev->vertexDeclaration)
+                                                        : nullptr;
+    auto* decl = declObject ? dynamic_cast<D3D9VertexDecl*>(declObject) : nullptr;
+    if (!decl) {
+        Win32_Log("[d3d9] desenho: shader sem vertex declaration");
+        return nullptr;
+    }
+    if (void* cached = FindShaderProgram(dev, dev->vertexShader, dev->pixelShader,
+                                         dev->vertexDeclaration))
+        return cached;
+
+    Win32D3D9ShaderAttribute attributes[16] = {};
+    std::uint32_t attributeCount = 0;
+    for (const auto& input : vs->translation.inputs) {
+        const VertexElement9* match = nullptr;
+        for (const auto& element : decl->elements) {
+            if (element.usage == static_cast<std::uint8_t>(input.usage) &&
+                element.usageIndex == static_cast<std::uint8_t>(input.usageIndex)) {
+                match = &element;
+                break;
+            }
+        }
+        Win32_Log("[dbg] input v%u uso=%u idx=%u declElem=%s", input.registerIndex,
+                  static_cast<unsigned>(input.usage), input.usageIndex, match ? "sim" : "NAO");
+        if (!match) {
+            Win32_Log("[d3d9] desenho: VS usa v%u (uso %u, indice %u) sem elemento na declaracao",
+                      input.registerIndex, static_cast<unsigned>(input.usage), input.usageIndex);
+            continue;
+        }
+        if (match->stream >= 16u || !dev->streams[match->stream][3]) {
+            Win32_Log("[d3d9] desenho: elemento no stream %u sem SetStreamSource",
+                      static_cast<unsigned>(match->stream));
+            return nullptr;
+        }
+        const std::uint32_t stride = dev->streams[match->stream][2];
+        if (!stride) {
+            Win32_Log("[d3d9] desenho: stream %u com stride 0", static_cast<unsigned>(match->stream));
+            return nullptr;
+        }
+        Win32D3D9ShaderAttribute& attr = attributes[attributeCount++];
+        attr.location = input.registerIndex;
+        attr.stream = match->stream;
+        attr.offset = match->offset + dev->streams[match->stream][1];
+        attr.stride = stride;
+        attr.type = match->type;
+        attr.method = match->method;
+    }
+    if (!attributeCount) {
+        Win32_Log("[d3d9] desenho: nenhum atributo ligado entre VS e declaracao");
+        return nullptr;
+    }
+
+    Win32D3D9ShaderProgramDesc desc{};
+    desc.vertexGlsl = vs->translation.glsl.c_str();
+    desc.fragmentGlsl = ps->translation.glsl.c_str();
+    desc.attributes = attributes;
+    desc.attributeCount = attributeCount;
+    std::int32_t hr = static_cast<std::int32_t>(D3DERR_NOTAVAILABLE_);
+    void* program = dev->backend->createShaderProgram(dev->ctx, &desc, &hr);
+    if (!program) {
+        Win32_Log("[d3d9] desenho: backend recusou o programa (hr=0x%08X)", static_cast<unsigned>(hr));
+        return nullptr;
+    }
+    if (dev->shaderProgramCount < 16u) {
+        auto& entry = dev->shaderPrograms[dev->shaderProgramCount++];
+        entry.vs = dev->vertexShader;
+        entry.ps = dev->pixelShader;
+        entry.decl = dev->vertexDeclaration;
+        entry.program = program;
+    }
+    Win32_Log("[d3d9] programa de shader criado: vs=%u_%u ps=%u_%u, %u atributos",
+              vs->translation.versionMajor, vs->translation.versionMinor,
+              ps->translation.versionMajor, ps->translation.versionMinor, attributeCount);
+    return program;
+}
+
+std::uint32_t DispatchShaderDraw(D3D9Device* dev, std::uint32_t primitiveType,
+                                 std::uint32_t startVertex, std::uint32_t vertexCount,
+                                 std::uint32_t startIndex, std::uint32_t indexCount,
+                                 std::uint32_t baseVertex, bool indexed) {
+    if (!dev->backend || !dev->backend->drawShader) return D3DERR_NOTAVAILABLE_;
+    void* program = BuildShaderProgram(dev);
+    if (!program) return D3DERR_NOTAVAILABLE_;
+
+    const std::uint8_t* streamData[16] = {};
+    std::uint32_t streamBytes[16] = {};
+    std::uint32_t streamCount = 0;
+    for (std::uint32_t stream = 0; stream < 16u; ++stream) {
+        if (!dev->streams[stream][3]) continue;
+        D3D9Buffer* buffer = BufferOf(dev->streams[stream][0]);
+        if (!buffer || !buffer->buffer) return D3DERR_INVALIDCALL_;
+        const std::uint32_t offset = dev->streams[stream][1];
+        if (offset >= buffer->length) return D3DERR_INVALIDCALL_;
+        streamData[stream] = static_cast<const std::uint8_t*>(Win32_GuestToHost(buffer->buffer + offset));
+        streamBytes[stream] = buffer->length - offset;
+        if (stream + 1u > streamCount) streamCount = stream + 1u;
+    }
+
+    std::vector<std::uint32_t> resolved;
+    if (indexed) {
+        D3D9Buffer* ib = BufferOf(dev->indices[0]);
+        if (!ib || !ib->buffer) return D3DERR_INVALIDCALL_;
+        const bool wide = ib->format == D3DFMT_INDEX32_;
+        const std::uint32_t bytesPerIndex = wide ? 4u : 2u;
+        if (startIndex * bytesPerIndex + indexCount * bytesPerIndex > ib->length)
+            return D3DERR_INVALIDCALL_;
+        const std::uint8_t* raw = static_cast<const std::uint8_t*>(Win32_GuestToHost(ib->buffer)) +
+                                  startIndex * bytesPerIndex;
+        resolved.resize(indexCount);
+        for (std::uint32_t i = 0; i < indexCount; ++i) {
+            const std::uint32_t value = wide
+                ? reinterpret_cast<const std::uint32_t*>(raw)[i]
+                : static_cast<std::uint32_t>(reinterpret_cast<const std::uint16_t*>(raw)[i]);
+            resolved[i] = value + baseVertex;
+        }
+    }
+
+    void* textures[8] = {};
+    std::uint32_t textureCount = 0;
+    for (std::uint32_t stage = 0; stage < 8u; ++stage) {
+        if (!dev->textures[stage]) continue;
+        if (Win32ComObject* object = Win32Com_Host(dev->textures[stage])) {
+            if (auto* texture = dynamic_cast<D3D9Texture*>(object)) {
+                textures[stage] = texture->handle;
+                textureCount = stage + 1u;
+            }
+        }
+    }
+
+    Win32D3D9ShaderDrawPacket packet{};
+    packet.streams = streamData;
+    packet.streamBytes = streamBytes;
+    packet.streamCount = streamCount;
+    packet.indices = indexed ? resolved.data() : nullptr;
+    packet.indexCount = indexed ? indexCount : 0u;
+    packet.primitiveType = primitiveType;
+    packet.startVertex = startVertex;
+    packet.vertexCount = vertexCount;
+    packet.vertexConstants = &dev->vertexConstants[0][0];
+    packet.vertexConstantCount = dev->vertexConstantUsed;
+    packet.pixelConstants = &dev->pixelConstants[0][0];
+    packet.pixelConstantCount = dev->pixelConstantUsed;
+    for (std::uint32_t i = 0; i < 8u; ++i) packet.textures[i] = textures[i];
+    packet.textureCount = textureCount;
+    packet.alphaBlend = dev->renderStates[D3DRS_ALPHABLENDENABLE_];
+    packet.srcBlend = dev->renderStates[D3DRS_SRCBLEND_];
+    packet.dstBlend = dev->renderStates[D3DRS_DSTBLEND_];
+    packet.cullMode = dev->renderStates[D3DRS_CULLMODE_];
+    packet.zEnable = dev->renderStates[D3DRS_ZENABLE_];
+    packet.zWrite = dev->renderStates[D3DRS_ZWRITEENABLE_];
+    packet.minZ = dev->viewport.MinZ;
+    packet.maxZ = dev->viewport.MaxZ;
+
+    const std::int32_t hr = dev->backend->drawShader(dev->ctx, program, &packet);
+    if (hr >= 0) {
+        ++g_drawCalls;
+        g_drawnVertices += indexed ? indexCount : vertexCount;
+    }
+    return static_cast<std::uint32_t>(hr);
+}
 
 void InitResourceClasses() {
     for (auto& method : g_textureMethods) method = nullptr;

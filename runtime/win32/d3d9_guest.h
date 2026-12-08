@@ -101,6 +101,46 @@ struct Win32D3D9DrawPacket {
 };
 
 // ---------------------------------------------------------------------------
+// Shaders: um programa e o par VS/PS traduzido + a ligacao entre as entradas
+// do VS (v#) e os elementos da declaracao de vertice.
+// ---------------------------------------------------------------------------
+struct Win32D3D9ShaderAttribute {
+    std::uint32_t location = 0;   // registro v# do vertex shader
+    std::uint32_t stream = 0;
+    std::uint32_t offset = 0;     // offset do elemento + offset do stream
+    std::uint32_t stride = 0;
+    std::uint32_t type = 2;       // D3DDECLTYPE (2 = FLOAT3)
+    std::uint32_t method = 0;     // D3DDECLMETHOD
+};
+
+struct Win32D3D9ShaderProgramDesc {
+    const char* vertexGlsl = nullptr;
+    const char* fragmentGlsl = nullptr;
+    const Win32D3D9ShaderAttribute* attributes = nullptr;
+    std::uint32_t attributeCount = 0;
+};
+
+struct Win32D3D9ShaderDrawPacket {
+    const std::uint8_t* const* streams = nullptr;    // dados host de cada stream
+    const std::uint32_t* streamBytes = nullptr;
+    std::uint32_t streamCount = 0;
+    const std::uint32_t* indices = nullptr;          // ja com BaseVertexIndex aplicado
+    std::uint32_t indexCount = 0;
+    std::uint32_t primitiveType = 4;
+    std::uint32_t startVertex = 0;
+    std::uint32_t vertexCount = 0;
+    const float* vertexConstants = nullptr;
+    std::uint32_t vertexConstantCount = 0;
+    const float* pixelConstants = nullptr;
+    std::uint32_t pixelConstantCount = 0;
+    void* textures[8] = {};
+    std::uint32_t textureCount = 0;
+    std::uint32_t alphaBlend = 0, srcBlend = 5, dstBlend = 6, cullMode = 3;
+    std::uint32_t zEnable = 1, zWrite = 1;
+    float minZ = 0.0f, maxZ = 1.0f;
+};
+
+// ---------------------------------------------------------------------------
 // Backend grafico. Um backend implementa a swapchain e a apresentacao.
 // ---------------------------------------------------------------------------
 struct Win32D3D9Backend {
@@ -129,6 +169,14 @@ struct Win32D3D9Backend {
                                   std::uint32_t format) = nullptr;
     void (*destroyTexture)(void* device, void* texture) = nullptr;
     std::int32_t (*draw)(void* device, const Win32D3D9DrawPacket* packet) = nullptr;
+    // Caminho de shader: programa compilado a partir do GLSL traduzido e
+    // desenho com streams crus + constantes. Sem essas entradas o device
+    // devolve D3DERR_NOTAVAILABLE em desenho com vertex shader.
+    void* (*createShaderProgram)(void* device, const Win32D3D9ShaderProgramDesc* desc,
+                                 std::int32_t* outHr) = nullptr;
+    void (*destroyShaderProgram)(void* device, void* program) = nullptr;
+    std::int32_t (*drawShader)(void* device, void* program,
+                               const Win32D3D9ShaderDrawPacket* packet) = nullptr;
 };
 
 extern "C" void Win32D3D9_RegisterBackend(const Win32D3D9Backend* backend);

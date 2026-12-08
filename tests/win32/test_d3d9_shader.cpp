@@ -50,8 +50,8 @@ int main() {
     {
         std::vector<std::uint32_t> code = {
             0xFFFE0300u,
-            OP_DCL, DclTok(0, 0), DstTok(T_INPUT, 0),                      // dcl_position v0
-            OP_DCL, DclTok(5, 0), DstTok(T_INPUT, 1),                      // dcl_texcoord0 v1
+            OP_DCL, DstTok(T_INPUT, 0), DclTok(0, 0),                      // dcl_position v0
+            OP_DCL, DstTok(T_INPUT, 1), DclTok(5, 0),                      // dcl_texcoord0 v1
             OP_M4X4, DstTok(T_RASTOUT, 0), SrcTok(T_INPUT, 0), SrcTok(T_CONST, 0),  // m4x4 oPos
             OP_MOV, DstTok(T_OUTPUT, 0), SrcTok(T_INPUT, 1),               // mov oT0, v1
             0x0000FFFFu,
@@ -79,8 +79,8 @@ int main() {
     {
         std::vector<std::uint32_t> code = {
             0xFFFE0300u,
-            OP_DCL, DclTok(5, 0), DstTok(T_INPUT, 0),                 // dcl_texcoord0 v0
-            OP_DCL, 0x90000000u, DstTok(T_SAMPLER, 0),                // dcl_2d s0
+            OP_DCL, DstTok(T_INPUT, 0), DclTok(5, 0),                 // dcl_texcoord0 v0
+            OP_DCL, DstTok(T_SAMPLER, 0), 0x90000000u,                // dcl_2d s0
             OP_TEXLD, DstTok(T_TEMP, 0), SrcTok(T_TEXTURE, 0), SrcTok(T_SAMPLER, 0),
             OP_MUL, DstTok(T_TEMP, 0), SrcTok(T_TEMP, 0), SrcTok(T_CONST, 1),
             OP_MOV, DstTok(T_COLOROUT, 0), SrcTok(T_TEMP, 0),
@@ -92,7 +92,7 @@ int main() {
         CHECK(Contains(t.glsl, "texture(_s0,"), "ps_3_0: texld vira texture()");
         CHECK(Contains(t.glsl, "layout(location = 0) out vec4 _oC0"), "ps_3_0: oC0 vira a saida de cor");
         CHECK(t.samplerCount == 1, "ps_3_0: um sampler usado");
-        CHECK(Contains(t.glsl, "_c[1]"), "ps_3_0: constante c1 referenciada");
+        CHECK(Contains(t.glsl, "_pc[1]"), "ps_3_0: constante c1 referenciada");
     }
 
     // ---------------------------------------------------------------

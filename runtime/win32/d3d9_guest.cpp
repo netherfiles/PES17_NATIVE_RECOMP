@@ -227,6 +227,15 @@ struct D3D9Device : Win32ComObject {
     float pixelConstants[256][4] = {};
     std::uint32_t vertexConstantUsed = 0;
     std::uint32_t pixelConstantUsed = 0;
+    // Cache de programas VS/PS por (vertex shader, pixel shader, declaracao).
+    struct ShaderProgramEntry {
+        std::uint32_t vs = 0;
+        std::uint32_t ps = 0;
+        std::uint32_t decl = 0;
+        void* program = nullptr;
+    };
+    ShaderProgramEntry shaderPrograms[16] = {};
+    std::uint32_t shaderProgramCount = 0;
 
     D3D9Device() {
         for (std::uint32_t state = 0; state < 256; ++state) renderStates[state] = 0;
@@ -1112,8 +1121,12 @@ Win32ComClass g_vertexShaderClass;
 Win32ComClass g_pixelShaderClass;
 Win32ComClass g_vertexDeclClass;
 
-#include "d3d9_draw.inc"
+void InitClasses();   // definida abaixo; as classes de recurso a chamam
+
+// Os objetos de shader/declaracao vem antes do caminho de desenho porque o
+// desenho usa o bytecode ja traduzido (D3D9Shader) para montar o programa.
 #include "d3d9_shader_objects.inc"
+#include "d3d9_draw.inc"
 
 const char* const kSwapChainNames[10] = {
     "QueryInterface", "AddRef", "Release", "Present", "GetFrontBufferData",

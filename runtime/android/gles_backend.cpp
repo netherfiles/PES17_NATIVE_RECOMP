@@ -18,6 +18,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -809,6 +810,226 @@ void DestroyTextureImpl(void*, void* texture) {
     glDeleteTextures(1, &name);
 }
 
+
+// ---------------------------------------------------------------------------
+// Programas de shader (GLSL ES 3.2 gerado pelo tradutor D3D9)
+// ---------------------------------------------------------------------------
+struct GlesShaderProgram {
+    GLuint program = 0;
+    GLuint vao = 0;
+    GLuint streamVbo[8] = {};
+    GLuint indexVbo = 0;
+    GLint uVertexConstants = -1;
+    GLint uPixelConstants = -1;
+    GLint samplers[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    Win32D3D9ShaderAttribute attributes[16] = {};
+    std::uint32_t attributeCount = 0;
+};
+
+struct GlAttrFormat {
+    GLint components = 4;
+    GLenum type = GL_FLOAT;
+    GLboolean normalized = GL_FALSE;
+};
+
+bool MapDeclType(std::uint32_t type, GlAttrFormat* out) {
+    switch (type) {
+        case 0: out->components = 1; out->type = GL_FLOAT; out->normalized = GL_FALSE; return true;
+        case 1: out->components = 2; out->type = GL_FLOAT; out->normalized = GL_FALSE; return true;
+        case 2: out->components = 3; out->type = GL_FLOAT; out->normalized = GL_FALSE; return true;
+        case 3: out->components = 4; out->type = GL_FLOAT; out->normalized = GL_FALSE; return true;
+        case 4: out->components = 4; out->type = GL_UNSIGNED_BYTE; out->normalized = GL_TRUE; return true;   // D3DCOLOR (BGRA)
+        case 5: out->components = 4; out->type = GL_UNSIGNED_BYTE; out->normalized = GL_FALSE; return true;  // UBYTE4
+        case 6: out->components = 2; out->type = GL_SHORT; out->normalized = GL_FALSE; return true;
+        case 7: out->components = 4; out->type = GL_SHORT; out->normalized = GL_FALSE; return true;
+        case 8: out->components = 4; out->type = GL_UNSIGNED_BYTE; out->normalized = GL_TRUE; return true;
+        case 9: out->components = 2; out->type = GL_SHORT; out->normalized = GL_TRUE; return true;
+        case 10: out->components = 4; out->type = GL_SHORT; out->normalized = GL_TRUE; return true;
+        case 11: out->components = 2; out->type = GL_UNSIGNED_SHORT; out->normalized = GL_TRUE; return true;
+        case 12: out->components = 4; out->type = GL_UNSIGNED_SHORT; out->normalized = GL_TRUE; return true;
+        case 15: out->components = 2; out->type = GL_HALF_FLOAT; out->normalized = GL_FALSE; return true;
+        case 16: out->components = 4; out->type = GL_HALF_FLOAT; out->normalized = GL_FALSE; return true;
+        default: return false;   // UDEC3/DEC3N e tipos exoticos: recusa honesta
+    }
+}
+
+// D3DCOLOR chega como BGRA da memoria; o VS gerado usa _vN. Troca a declaracao
+// por _vN_raw e adiciona "vec4 _vN = _vN_raw.bgra;" no inicio do main.
+bool PatchVertexSource(const char* source, const Win32D3D9ShaderAttribute* attributes,
+                       std::uint32_t count, std::string* out) {
+    std::string text = source ? source : "";
+    std::vector<std::string> prologue;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        GlAttrFormat format;
+        if (!MapDeclType(attributes[i].type, &format)) return false;
+        if (attributes[i].type != 4) continue;
+        const std::string name = "_v" + std::to_string(attributes[i].location);
+        const std::string decl = "in vec4 " + name + ";";
+        const std::size_t pos = text.find(decl);
+        if (pos == std::string::npos) return false;
+        text.replace(pos, decl.size(), "in vec4 " + name + "_raw;");
+        prologue.push_back("  vec4 " + name + " = " + name + "_raw.bgra;");
+    }
+    if (!prologue.empty()) {
+        const std::size_t mainPos = text.find("void main() {");
+        if (mainPos == std::string::npos) return false;
+        std::string insert = "\n";
+        for (const auto& line : prologue) insert += line + "\n";
+        text.insert(mainPos + std::strlen("void main() {"), insert);
+    }
+    *out = text;
+    return true;
+}
+
+void* CreateShaderProgramImpl(void*, const Win32D3D9ShaderProgramDesc* desc, std::int32_t* outHr) {
+    if (outHr) *outHr = static_cast<std::int32_t>(kD3DERR_NOTAVAILABLE);
+    if (!g_state.ready || g_state.lost || !desc || !desc->vertexGlsl || !desc->fragmentGlsl)
+        return nullptr;
+    if (!desc->attributeCount || !desc->attributes) {
+        SetStatus("GLES: programa sem atributos de vertice");
+        return nullptr;
+    }
+    std::string vertexSource;
+    if (!PatchVertexSource(desc->vertexGlsl, desc->attributes, desc->attributeCount, &vertexSource)) {
+        SetStatus("GLES: tipo de elemento de vertice sem mapeamento para GLES 3.2");
+        return nullptr;
+    }
+    GLuint vs = CompileShader(GL_VERTEX_SHADER, vertexSource.c_str());
+    if (!vs) return nullptr;
+    GLuint fs = CompileShader(GL_FRAGMENT_SHADER, desc->fragmentGlsl);
+    if (!fs) { glDeleteShader(vs); return nullptr; }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[512] = {};
+        glGetProgramInfoLog(program, sizeof log - 1, nullptr, log);
+        SetStatus(std::string("GLES: link do shader do jogo falhou: ") + log);
+        glDeleteProgram(program);
+        return nullptr;
+    }
+    auto* entry = new GlesShaderProgram();
+    entry->program = program;
+    entry->uVertexConstants = glGetUniformLocation(program, "_c");
+    entry->uPixelConstants = glGetUniformLocation(program, "_pc");
+    for (int i = 0; i < 8; ++i) {
+        const std::string name = "_s" + std::to_string(i);
+        entry->samplers[i] = glGetUniformLocation(program, name.c_str());
+    }
+    entry->attributeCount = desc->attributeCount > 16u ? 16u : desc->attributeCount;
+    for (std::uint32_t i = 0; i < entry->attributeCount; ++i)
+        entry->attributes[i] = desc->attributes[i];
+    glGenVertexArrays(1, &entry->vao);
+    glGenBuffers(8, entry->streamVbo);
+    glGenBuffers(1, &entry->indexVbo);
+    SetStatus("GLES: programa do jogo compilado");
+    if (outHr) *outHr = static_cast<std::int32_t>(kD3D_OK);
+    return entry;
+}
+
+void DestroyShaderProgramImpl(void*, void* handle) {
+    auto* entry = static_cast<GlesShaderProgram*>(handle);
+    if (!entry) return;
+    if (g_state.ready) {
+        if (entry->indexVbo) glDeleteBuffers(1, &entry->indexVbo);
+        glDeleteBuffers(8, entry->streamVbo);
+        if (entry->vao) glDeleteVertexArrays(1, &entry->vao);
+        if (entry->program) glDeleteProgram(entry->program);
+    }
+    delete entry;
+}
+
+void ApplyDrawState(std::uint32_t alphaBlend, std::uint32_t srcBlend, std::uint32_t dstBlend,
+                    std::uint32_t zEnable, std::uint32_t zWrite, std::uint32_t cullMode) {
+    if (alphaBlend) {
+        glEnable(GL_BLEND);
+        glBlendFunc(ToGlBlend(srcBlend), ToGlBlend(dstBlend));
+    } else {
+        glDisable(GL_BLEND);
+    }
+    if (zEnable) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(zWrite ? GL_TRUE : GL_FALSE);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+    }
+    if (cullMode == 1) {
+        glDisable(GL_CULL_FACE);
+    } else {
+        glEnable(GL_CULL_FACE);
+        glCullFace(cullMode == 2 ? GL_FRONT : GL_BACK);
+    }
+}
+
+std::int32_t DrawShaderImpl(void*, void* handle, const Win32D3D9ShaderDrawPacket* packet) {
+    auto* entry = static_cast<GlesShaderProgram*>(handle);
+    if (!entry || !packet) return static_cast<std::int32_t>(kD3DERR_INVALIDCALL);
+    if (!g_state.ready || g_state.lost) return static_cast<std::int32_t>(kD3DERR_DEVICELOST);
+    if (!entry->program || !packet->streams || !packet->streamBytes) return static_cast<std::int32_t>(kD3DERR_INVALIDCALL);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, g_state.fbo);
+    glViewport(0, 0, static_cast<GLsizei>(g_device.width), static_cast<GLsizei>(g_device.height));
+    glUseProgram(entry->program);
+
+    if (entry->uVertexConstants >= 0 && packet->vertexConstants && packet->vertexConstantCount) {
+        const std::uint32_t count = packet->vertexConstantCount > 256u ? 256u : packet->vertexConstantCount;
+        glUniform4fv(entry->uVertexConstants, static_cast<GLsizei>(count), packet->vertexConstants);
+    }
+    if (entry->uPixelConstants >= 0 && packet->pixelConstants && packet->pixelConstantCount) {
+        const std::uint32_t count = packet->pixelConstantCount > 256u ? 256u : packet->pixelConstantCount;
+        glUniform4fv(entry->uPixelConstants, static_cast<GLsizei>(count), packet->pixelConstants);
+    }
+    for (std::uint32_t stage = 0; stage < 8u; ++stage) {
+        if (!packet->textures[stage]) continue;
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(stage));
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(reinterpret_cast<std::uintptr_t>(packet->textures[stage])));
+        if (entry->samplers[stage] >= 0)
+            glUniform1i(entry->samplers[stage], static_cast<GLint>(stage));
+    }
+
+    ApplyDrawState(packet->alphaBlend, packet->srcBlend, packet->dstBlend, packet->zEnable,
+                   packet->zWrite, packet->cullMode);
+
+    glBindVertexArray(entry->vao);
+    bool uploaded[8] = {};
+    for (std::uint32_t i = 0; i < entry->attributeCount; ++i) {
+        const Win32D3D9ShaderAttribute& attr = entry->attributes[i];
+        GlAttrFormat format;
+        if (!MapDeclType(attr.type, &format) || attr.stream >= 8u) return static_cast<std::int32_t>(kD3DERR_INVALIDCALL);
+        if (!uploaded[attr.stream]) {
+            glBindBuffer(GL_ARRAY_BUFFER, entry->streamVbo[attr.stream]);
+            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packet->streamBytes[attr.stream]),
+                         packet->streams[attr.stream], GL_STREAM_DRAW);
+            uploaded[attr.stream] = true;
+        }
+        glEnableVertexAttribArray(attr.location);
+        glVertexAttribPointer(attr.location, format.components, format.type, format.normalized,
+                              static_cast<GLsizei>(attr.stride),
+                              reinterpret_cast<const void*>(static_cast<std::uintptr_t>(attr.offset)));
+    }
+
+    if (packet->indices && packet->indexCount) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, entry->indexVbo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(packet->indexCount) * static_cast<GLsizeiptr>(sizeof(std::uint32_t)),
+                     packet->indices, GL_STREAM_DRAW);
+        glDrawElements(ToGlPrimitive(packet->primitiveType), static_cast<GLsizei>(packet->indexCount),
+                       GL_UNSIGNED_INT, nullptr);
+    } else {
+        glDrawArrays(ToGlPrimitive(packet->primitiveType), static_cast<GLint>(packet->startVertex),
+                     static_cast<GLsizei>(packet->vertexCount));
+    }
+    glBindVertexArray(0);
+    LogGl("drawShader");
+    return static_cast<std::int32_t>(kD3D_OK);
+}
+
 void FillBackend() {
     g_backend.name = "gles32-egl";
     g_backend.caps = g_state.caps.bytes;
@@ -828,6 +1049,9 @@ void FillBackend() {
     g_backend.uploadTexture = &UploadTextureImpl;
     g_backend.destroyTexture = &DestroyTextureImpl;
     g_backend.draw = &DrawImpl;
+    g_backend.createShaderProgram = &CreateShaderProgramImpl;
+    g_backend.destroyShaderProgram = &DestroyShaderProgramImpl;
+    g_backend.drawShader = &DrawShaderImpl;
 }
 
 bool InitializeInternal(void* nativeWindow, int width, int height) {

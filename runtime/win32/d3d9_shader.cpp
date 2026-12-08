@@ -231,7 +231,11 @@ std::string RegisterName(const Param& p, bool vertexShader, std::string* extraDe
     switch (p.regType) {
         case kTemp: return "_r" + std::to_string(p.reg);
         case kInput: return "_v" + std::to_string(p.reg);
-        case kConst: return "_c[" + std::to_string(p.reg) + "]";
+        case kConst:
+            // VS e PS tem arrays de constantes separados; nomes distintos evitam
+            // conflito de link entre estagios (uniform com mesmo nome e tipos
+            // diferentes).
+            return std::string(vertexShader ? "_c[" : "_pc[") + std::to_string(p.reg) + "]";
         case kAddr:   // ADDR no VS, TEXTURE (t#) no PS
             if (!vertexShader) return "_t" + std::to_string(p.reg);
             return "_unk";
@@ -473,11 +477,11 @@ ShaderTranslation Translate(const std::uint32_t* code, std::uint32_t tokenCount,
         std::string err;
 
         if (opcode == kOpDcl) {
-            // args[0] = uso/indice, args[1] = registrador
-            const std::uint32_t usageToken = args[0];
-            const Param target = sig.hasDst ? dst : src[0];
+            // Ordem real do bytecode: DCL <registrador> <token de declaracao>.
+            // (args[0] = destino, args[1] = uso/indice ou tipo de textura.)
+            const std::uint32_t usageToken = args[1];
             Param reg{};
-            DecodeParam(args[1], &reg);
+            DecodeParam(args[0], &reg);
             if (vertexShader) {
                 if (reg.regType != kInput) {
                     char buf[128];
@@ -504,7 +508,6 @@ ShaderTranslation Translate(const std::uint32_t* code, std::uint32_t tokenCount,
                 index += 1 + sig.params;
                 continue;
             }
-            (void)target;
             char buf[128];
             std::snprintf(buf, sizeof buf, "dcl de pixel shader nao suportado (tipo %u)",
                           reg.regType);
@@ -806,7 +809,8 @@ ShaderTranslation Translate(const std::uint32_t* code, std::uint32_t tokenCount,
             src_text += "";   // samplers ja declarados acima pelo uso
     }
     const std::uint32_t constCount = std::max<std::uint32_t>(emit.maxConst, 1u);
-    src_text += "uniform vec4 _c[" + std::to_string(constCount) + "];\n";
+    src_text += std::string("uniform vec4 ") + (vertexShader ? "_c[" : "_pc[") +
+                std::to_string(constCount) + "];\n";
     if (!vertexShader) {
         for (auto r : declaredColorOuts)
             src_text += "layout(location = " + std::to_string(r) + ") out vec4 _oC" +
